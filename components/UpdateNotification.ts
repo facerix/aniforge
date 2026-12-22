@@ -5,6 +5,14 @@
  */
 
 class UpdateNotification extends HTMLElement {
+  pendingWorker: ServiceWorker | null;
+  isVisible: boolean;
+  isUpdating: boolean;
+  boundHandleUpdateNow: () => void;
+  boundHandleUpdateLater: () => void;
+  _updateProgressHandler?:
+    | ((event: WindowEventMap["sw-update-progress"]) => void)
+    | null;
   constructor() {
     super();
     this.pendingWorker = null;
@@ -33,7 +41,7 @@ class UpdateNotification extends HTMLElement {
   }
 
   render() {
-    this.shadowRoot.innerHTML = `
+    this.shadowRoot!.innerHTML = `
       <style>
         .update-notification {
           position: fixed;
@@ -139,8 +147,8 @@ class UpdateNotification extends HTMLElement {
   }
 
   setupEventListeners() {
-    const updateNowBtn = this.shadowRoot.querySelector(".update-now");
-    const updateLaterBtn = this.shadowRoot.querySelector(".update-later");
+    const updateNowBtn = this.shadowRoot!.querySelector(".update-now");
+    const updateLaterBtn = this.shadowRoot!.querySelector(".update-later");
 
     if (updateNowBtn) {
       updateNowBtn.addEventListener("click", this.boundHandleUpdateNow);
@@ -152,8 +160,8 @@ class UpdateNotification extends HTMLElement {
   }
 
   cleanupEventListeners() {
-    const updateNowBtn = this.shadowRoot.querySelector(".update-now");
-    const updateLaterBtn = this.shadowRoot.querySelector(".update-later");
+    const updateNowBtn = this.shadowRoot!.querySelector(".update-now");
+    const updateLaterBtn = this.shadowRoot!.querySelector(".update-later");
 
     if (updateNowBtn) {
       updateNowBtn.removeEventListener("click", this.boundHandleUpdateNow);
@@ -164,9 +172,11 @@ class UpdateNotification extends HTMLElement {
     }
   }
 
-  show(pendingWorker) {
+  show(pendingWorker: ServiceWorker | null) {
     this.pendingWorker = pendingWorker;
-    const notification = this.shadowRoot.querySelector(".update-notification");
+    const notification = this.shadowRoot!.querySelector<HTMLElement>(
+      ".update-notification",
+    );
 
     if (notification) {
       this.style.display = "block";
@@ -188,7 +198,9 @@ class UpdateNotification extends HTMLElement {
   }
 
   hide() {
-    const notification = this.shadowRoot.querySelector(".update-notification");
+    const notification = this.shadowRoot!.querySelector<HTMLElement>(
+      ".update-notification",
+    );
 
     if (notification) {
       this.style.display = "none";
@@ -206,12 +218,14 @@ class UpdateNotification extends HTMLElement {
 
   showUpdating(status = "Please wait while we install the update.") {
     this.isUpdating = true;
-    const notification = this.shadowRoot.querySelector(".update-notification");
-    const actions = this.shadowRoot.querySelector(".update-actions");
-    const updatingState = this.shadowRoot.querySelector(".updating-state");
-    const statusText = this.shadowRoot.querySelector(".update-status");
-    const title = this.shadowRoot.querySelector(".title");
-    const message = this.shadowRoot.querySelector(".message");
+    const notification = this.shadowRoot!.querySelector<HTMLElement>(
+      ".update-notification",
+    );
+    const actions = this.shadowRoot!.querySelector(".update-actions");
+    const updatingState = this.shadowRoot!.querySelector(".updating-state");
+    const statusText = this.shadowRoot!.querySelector(".update-status");
+    const title = this.shadowRoot!.querySelector(".title");
+    const message = this.shadowRoot!.querySelector<HTMLElement>(".message");
 
     if (notification && actions && updatingState) {
       actions.classList.add("hidden");
@@ -226,7 +240,7 @@ class UpdateNotification extends HTMLElement {
         message.style.display = "none";
       }
 
-      const buttons = this.shadowRoot.querySelectorAll("button");
+      const buttons = this.shadowRoot!.querySelectorAll("button");
       buttons.forEach((btn) => {
         btn.disabled = true;
       });
@@ -245,7 +259,9 @@ class UpdateNotification extends HTMLElement {
     );
 
     if (window.serviceWorkerManager) {
-      const handleUpdateProgress = (event) => {
+      const handleUpdateProgress = (
+        event: WindowEventMap["sw-update-progress"],
+      ) => {
         if (event.detail && event.detail.status) {
           this.showUpdating(event.detail.status);
         }
@@ -260,7 +276,7 @@ class UpdateNotification extends HTMLElement {
           console.error("[UpdateNotification] Update failed:", error);
           this.showUpdating("Update failed. Please try again.");
           this.isUpdating = false;
-          const buttons = this.shadowRoot.querySelectorAll("button");
+          const buttons = this.shadowRoot!.querySelectorAll("button");
           buttons.forEach((btn) => {
             btn.disabled = false;
           });
@@ -299,5 +315,11 @@ class UpdateNotification extends HTMLElement {
 }
 
 customElements.define("update-notification", UpdateNotification);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "update-notification": UpdateNotification;
+  }
+}
 
 export default UpdateNotification;

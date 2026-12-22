@@ -1,3 +1,4 @@
+import { requireElement } from "/src/domUtils.js";
 import { serviceWorkerManager } from "./src/ServiceWorkerManager.js";
 import "/components/UpdateNotification.js";
 import "/components/ConfirmationModal.js";
@@ -8,7 +9,7 @@ const whenLoaded = Promise.all([
 ]);
 
 whenLoaded.then(async () => {
-  const updateNotification = document.querySelector("update-notification");
+  const updateNotification = requireElement(document, "update-notification");
 
   window.addEventListener("sw-update-available", (event) => {
     console.log("Service worker update available, showing notification");
@@ -17,13 +18,15 @@ whenLoaded.then(async () => {
 
   await serviceWorkerManager.register();
 
-  const version = document.getElementById("version");
-  const latestVersion = document.getElementById("latestVersion");
-  const latestVersionContainer = document.getElementById(
-    "latestVersionContainer",
+  const version = requireElement(document, "span", "#version");
+  const latestVersion = requireElement(document, "span", "#latestVersion");
+  const latestVersionContainer = requireElement(
+    document,
+    "p",
+    "#latestVersionContainer",
   );
-  const noUpdateContainer = document.getElementById("noUpdateContainer");
-  const btnUpdate = document.getElementById("btnUpdate");
+  const noUpdateContainer = requireElement(document, "p", "#noUpdateContainer");
+  const btnUpdate = requireElement(document, "button", "#btnUpdate");
 
   const currentVersion = await serviceWorkerManager.getVersion();
   if (currentVersion) {
@@ -57,10 +60,14 @@ whenLoaded.then(async () => {
     }
   });
 
-  const btnClearCache = document.getElementById("btnClearCache");
-  const clearCacheStatus = document.getElementById("clearCacheStatus");
+  const btnClearCache = requireElement(document, "button", "#btnClearCache");
+  const clearCacheStatus = requireElement(
+    document,
+    "span",
+    "#clearCacheStatus",
+  );
 
-  const confirmationModal = document.querySelector("confirmation-modal");
+  const confirmationModal = requireElement(document, "confirmation-modal");
   btnClearCache.addEventListener("click", async () => {
     const confirmed = await confirmationModal.confirm(
       "This will clear all cached data and reload the page. Continue?",

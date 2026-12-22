@@ -6,6 +6,8 @@ import { h } from "/src/domUtils.js";
 import { frameDelayOrDefault } from "/src/frameTiming.js";
 import { drawFrame } from "/src/frameCanvas.js";
 
+import type { Sprite } from "/src/spriteTypes.js";
+
 const CSS = `
 :host {
   display: block;
@@ -62,32 +64,27 @@ canvas {
 class SpriteAnimationPreview extends HTMLElement {
   #shadowBuilt = false;
   #listenersBound = false;
-  #canvas = null;
-  #ctx = null;
+  #canvas: HTMLCanvasElement | null = null;
+  #ctx: CanvasRenderingContext2D | null = null;
   #playing = false;
   #animFrameIndex = 0;
-  /** @type {number | null} */
-  #rafId = null;
+  #rafId: number | null = null;
   #lastRafTime = 0;
   #animAccumMs = 0;
   #frameIndex = 0;
-  #onResize = null;
-  #onOrientation = null;
-  #onFullscreen = null;
-  #onDpr = null;
-  #onVisibilityChange = null;
+  #onResize?: () => void;
+  #onOrientation?: () => void;
+  #onFullscreen?: () => void;
+  #onDpr?: () => void;
+  #onVisibilityChange?: () => void;
   /** True when playback was stopped because the tab became hidden; used to resume on focus. */
   #pausedBecauseHidden = false;
-  /** @type {HTMLButtonElement | null} */
-  #playPauseButton = null;
-  /** @type {HTMLImageElement | null} */
-  #playPauseImg = null;
-  /** @type {HTMLDivElement | null} */
-  #canvasWrap = null;
+  #playPauseButton: HTMLButtonElement | null = null;
+  #playPauseImg: HTMLImageElement | null = null;
+  #canvasWrap: HTMLDivElement | null = null;
   /** Max preview box side (px); sprite is letterboxed inside. */
   static #PREVIEW_MAX = 100;
-  /** @type {{ width: number; height: number; frameCount: number; palette: (number|null)[]; frames: { delay?: number; pixels: number[] }[] } | null} */
-  #sprite = null;
+  #sprite: Sprite | null = null;
 
   constructor() {
     super();
@@ -102,7 +99,7 @@ class SpriteAnimationPreview extends HTMLElement {
     return this.#frameIndex;
   }
 
-  set frameIndex(value) {
+  set frameIndex(value: number) {
     const n = Number(value);
     if (Number.isNaN(n) || this.#frameIndex === n) return;
     this.#frameIndex = n;
@@ -115,7 +112,7 @@ class SpriteAnimationPreview extends HTMLElement {
     return this.#sprite;
   }
 
-  set sprite(value) {
+  set sprite(value: Sprite | null) {
     const wasPlaying = this.#playing;
     if (wasPlaying) {
       this.stopAnimation();
@@ -137,7 +134,7 @@ class SpriteAnimationPreview extends HTMLElement {
   }
 
   connectedCallback() {
-    const shadow = this.shadowRoot;
+    const shadow = this.shadowRoot!;
     if (!this.#shadowBuilt) {
       shadow.appendChild(h("style", { textContent: CSS }, null));
       const wrap = h("div", { className: "wrap" }, null);
@@ -195,10 +192,7 @@ class SpriteAnimationPreview extends HTMLElement {
     this.#syncPlayPauseButton();
   }
 
-  /**
-   * @param {{ visibilityDriven?: boolean }} [options] — internal: set when pausing because the tab is hidden.
-   */
-  stopAnimation(options = {}) {
+  stopAnimation(options: { visibilityDriven?: boolean } = {}) {
     if (!this.#playing) return;
     this.#playing = false;
     if (this.#rafId !== null) {
@@ -212,10 +206,7 @@ class SpriteAnimationPreview extends HTMLElement {
     this.#syncPlayPauseButton();
   }
 
-  /**
-   * @param {DOMHighResTimeStamp} now
-   */
-  #rafLoop(now) {
+  #rafLoop(now: DOMHighResTimeStamp) {
     this.#rafId = null;
     if (!this.#playing) return;
     const sprite = this.#sprite;
@@ -315,11 +306,18 @@ class SpriteAnimationPreview extends HTMLElement {
     if (!this.#listenersBound) return;
     this.#listenersBound = false;
 
-    window.removeEventListener("resize", this.#onResize);
-    window.removeEventListener("orientationchange", this.#onOrientation);
-    window.removeEventListener("fullscreenchange", this.#onFullscreen);
-    window.removeEventListener("devicePixelRatioChange", this.#onDpr);
-    document.removeEventListener("visibilitychange", this.#onVisibilityChange);
+    if (this.#onResize) window.removeEventListener("resize", this.#onResize);
+    if (this.#onOrientation)
+      window.removeEventListener("orientationchange", this.#onOrientation);
+    if (this.#onFullscreen)
+      window.removeEventListener("fullscreenchange", this.#onFullscreen);
+    if (this.#onDpr)
+      window.removeEventListener("devicePixelRatioChange", this.#onDpr);
+    if (this.#onVisibilityChange)
+      document.removeEventListener(
+        "visibilitychange",
+        this.#onVisibilityChange,
+      );
   }
 
   #setupCanvasForHighDPI() {
@@ -356,3 +354,9 @@ class SpriteAnimationPreview extends HTMLElement {
 }
 
 customElements.define("sprite-animation-preview", SpriteAnimationPreview);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "sprite-animation-preview": SpriteAnimationPreview;
+  }
+}

@@ -20,6 +20,14 @@ import { hexToRgb } from "/src/utils.js";
 /** Palettes above this size scroll. */
 const MAX_VISIBLE_SWATCHES = 36;
 
+import type { ComponentEventListener } from "/src/domUtils.js";
+import type { Palette } from "/src/spriteTypes.js";
+
+interface PaletteEvents {
+  "palette-select": { index: number };
+  "palette-color-change": { index: number; rgb: number };
+}
+
 const CSS = `
 :host {
   display: flex;
@@ -74,7 +82,8 @@ input {
 `;
 
 class PalettePicker extends HTMLElement {
-  #palette = [null];
+  declare addEventListener: ComponentEventListener<PaletteEvents>;
+  #palette: Palette = [null];
   #selectedIndex = 1;
   #grid = h("div", { className: "grid" });
   #input = h("input", { type: "color", title: "Edit selected color" });
@@ -92,7 +101,9 @@ class PalettePicker extends HTMLElement {
     this.#input.disabled = true;
 
     this.#grid.addEventListener("click", (event) => {
-      const swatch = event.target.closest(".swatch");
+      const swatch =
+        event.target instanceof Element &&
+        event.target.closest<HTMLButtonElement>("button.swatch");
       if (!swatch) return;
       this.selectedIndex = Number(swatch.dataset.index);
       this.#emit("palette-select", { index: this.#selectedIndex });
@@ -111,7 +122,7 @@ class PalettePicker extends HTMLElement {
   }
 
   /** Resets the selection to 1 if the new palette has no such slot. */
-  set palette(value) {
+  set palette(value: Palette) {
     this.#palette = value;
     if (this.#selectedIndex >= value.length) {
       this.#selectedIndex = 1;
@@ -123,13 +134,13 @@ class PalettePicker extends HTMLElement {
     return this.#selectedIndex;
   }
 
-  set selectedIndex(value) {
+  set selectedIndex(value: number) {
     assertColorSlot(this.#palette, value);
     this.#selectedIndex = value;
     this.#render();
   }
 
-  #emit(name, detail) {
+  #emit<K extends keyof PaletteEvents>(name: K, detail: PaletteEvents[K]) {
     this.dispatchEvent(new CustomEvent(name, { bubbles: true, detail }));
   }
 
@@ -147,7 +158,7 @@ class PalettePicker extends HTMLElement {
       this.#grid.classList.toggle("scrolls", count > MAX_VISIBLE_SWATCHES);
     }
 
-    for (const swatch of this.#grid.children) {
+    for (const swatch of this.#grid.querySelectorAll("button")) {
       const index = Number(swatch.dataset.index);
       const hex = colorHex(this.#palette, index);
       if (swatch.dataset.color !== hex) {
@@ -170,5 +181,11 @@ class PalettePicker extends HTMLElement {
 }
 
 customElements.define("palette-picker", PalettePicker);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "palette-picker": PalettePicker;
+  }
+}
 
 export default PalettePicker;

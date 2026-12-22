@@ -1,10 +1,10 @@
 # AniForge
 
-Progressive Web App (PWA) for working with animated images and sprite sheets. Built with vanilla JavaScript, Web Components, and Service Workers.
+Progressive Web App (PWA) for working with animated images and sprite sheets. Built with TypeScript, Web Components, and Service Workers.
 
 ## Architecture
 
-- **No frameworks** - Pure vanilla JavaScript with ES6 modules
+- **No frameworks** - TypeScript compiled to native browser modules
 - **Web Components** - Custom elements in `/components/` with Shadow DOM
 - **Data Store** - Singleton `DataStore` (EventTarget) manages all data in localStorage
 - **DOM Creation** - Use `h()` helper from `src/domUtils.js` for all DOM manipulation
@@ -29,6 +29,13 @@ Use Node 24 and pnpm. Run `pnpm install` from the project root.
 Separate `sw.js` (production) and `sw-dev.js` (development) files. Automatically detects environment via `isDevelopmentMode()` in `domUtils.js`.
 
 The build preserves the app’s URLs. TypeScript imports use `.js` specifiers for the modules browsers load from `dist/`. The classic service workers and vendored encoders are copied into the build with the other static assets.
+
+## Deployment
+
+Copy `.env.example` to `.env` and set `DEPLOY_TARGET` to AniForge’s dedicated web root in rsync format, such as `user@host:/path/to/aniforge/`.
+
+- `pnpm deploy:dry-run` builds `dist/` and previews the upload and deletions.
+- `pnpm deploy` rebuilds and syncs `dist/` to `DEPLOY_TARGET`. It deletes destination files that are absent from the build.
 
 ## Data Format
 
@@ -66,7 +73,7 @@ Snapshots share unchanged frames and palettes with the sprite, so those are neve
 
 ## Coding Standards
 
-- **ES6 modules** - Always use `import`/`export`
+- **TypeScript** - Use strict types and native `import`/`export`
 - **Private fields** - Use `#fieldName` for encapsulation
 - **const > let** - Prefer `const`, avoid `var`
 - **Arrow functions** - For callbacks
@@ -76,22 +83,22 @@ Snapshots share unchanged frames and palettes with the sprite, so those are neve
 
 ```
 /
-├── index.html/js          # Main entry point
-├── about.html/js          # About page
+├── index.html/.ts          # Main entry point
+├── about.html/.ts          # About page
 ├── main.css               # Global styles
 ├── manifest.json          # PWA manifest
 ├── sw.js                  # Production service worker
 ├── sw-dev.js              # Development service worker
 ├── sw-core.js             # Shared service worker logic
 ├── components/            # Web Components (Custom Elements)
-│   ├── PalettePicker.js   # Palette swatches and slot color editing
-│   ├── SpriteEditor.js    # Drawing canvas and tools
+│   ├── PalettePicker.ts   # Palette swatches and slot color editing
+│   ├── SpriteEditor.ts    # Drawing canvas and tools
 │   └── ...
 ├── src/                   # Core utilities
 │   ├── DataStore.ts       # Singleton data store (localStorage)
-│   ├── ServiceWorkerManager.js # Service worker lifecycle
-│   ├── domUtils.js        # DOM helper functions (h() function)
-│   ├── frameCanvas.js     # Draws a frame as one scaled bitmap
+│   ├── ServiceWorkerManager.ts # Service worker lifecycle
+│   ├── domUtils.ts        # DOM helper functions (h() function)
+│   ├── frameCanvas.ts     # Draws a frame as one scaled bitmap
 │   ├── frameTiming.ts     # Per-frame delays
 │   ├── palette.ts         # Default palette, color lookup and remapping
 │   ├── spriteCodec.ts     # Stored sprite format and v1 migration

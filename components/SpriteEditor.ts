@@ -8,12 +8,27 @@ import { h } from "/src/domUtils.js";
 import { drawFrame } from "/src/frameCanvas.js";
 import { TRANSPARENT } from "/src/palette.js";
 
+import type { Sprite, SpriteFrame } from "/src/spriteTypes.js";
+
+interface PixelPosition {
+  pixelX: number;
+  pixelY: number;
+}
+
+interface Selection {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 const TOOLS = {
   PENCIL: "pencil",
   ERASER: "eraser",
   FILL: "fill",
   MARQUEE: "marquee",
-};
+} as const;
+type Tool = (typeof TOOLS)[keyof typeof TOOLS];
 
 const CSS = `
 :host {
@@ -48,37 +63,32 @@ canvas.main.tool-marquee {
 class SpriteEditor extends HTMLElement {
   #shadowBuilt = false;
   #listenersBound = false;
-  #canvas = null;
-  #ctx = null;
+  #canvas: HTMLCanvasElement | null = null;
+  #ctx: CanvasRenderingContext2D | null = null;
   #cellWidth = 0;
   #cellHeight = 0;
   #isDrawing = false;
   /** True between onStrokeStart and onStrokeEnd. */
   #strokeOpen = false;
-  #lastPixel = null;
+  #lastPixel: PixelPosition | null = null;
   #frameIndex = 0;
   #colorIndex = 1;
-  #tool = TOOLS.PENCIL;
-  /** @type {ResizeObserver | null} */
-  #resizeObserver = null;
-  /** @type {number} */
+  #tool: Tool = TOOLS.PENCIL;
+  #resizeObserver: ResizeObserver | null = null;
   #syncCanvasRaf = 0;
-  #onVisualViewportResize = null;
-  #onDpr = null;
-  #onMouseUp = null;
-  #onBlur = null;
-  #onCanvasMouseMoveBound = null;
+  #onVisualViewportResize?: () => void;
+  #onDpr?: () => void;
+  #onMouseUp?: () => void;
+  #onBlur?: () => void;
+  #onCanvasMouseMoveBound = (event: MouseEvent) =>
+    this.#onCanvasMouseMove(event);
   #marchRaf = 0;
-  /** @type {{ width: number; height: number; frameCount: number; palette: (number|null)[]; frames: { delay?: number; pixels: number[] }[] } | null} */
-  #sprite = null;
-  /** @type {{ x: number; y: number; width: number; height: number } | null} */
-  #selection = null;
+  #sprite: Sprite | null = null;
+  #selection: Selection | null = null;
   #isSelecting = false;
-  /** @type {{ pixelX: number; pixelY: number } | null} */
-  #selectionStart = null;
+  #selectionStart: PixelPosition | null = null;
   #isMovingSelection = false;
-  /** @type {{ pixelX: number; pixelY: number } | null} */
-  #moveStart = null;
+  #moveStart: PixelPosition | null = null;
   #marchOffset = 0;
 
   constructor() {
@@ -90,7 +100,7 @@ class SpriteEditor extends HTMLElement {
     return this.#frameIndex;
   }
 
-  set frameIndex(value) {
+  set frameIndex(value: number) {
     const n = Number(value);
     if (Number.isNaN(n) || this.#frameIndex === n) return;
     this.#frameIndex = n;
@@ -102,7 +112,7 @@ class SpriteEditor extends HTMLElement {
     return this.#colorIndex;
   }
 
-  set colorIndex(value) {
+  set colorIndex(value: number) {
     this.#colorIndex = value;
   }
 
@@ -110,7 +120,7 @@ class SpriteEditor extends HTMLElement {
     return this.#tool;
   }
 
-  set tool(value) {
+  set tool(value: Tool) {
     if (this.#tool === value) return;
     this.#tool = value;
     if (this.#canvas) {
@@ -127,7 +137,7 @@ class SpriteEditor extends HTMLElement {
     return this.#sprite;
   }
 
-  set sprite(value) {
+  set sprite(value: Sprite | null) {
     this.#sprite = value ?? null;
     if (this.isConnected && this.#shadowBuilt) {
       this.#syncCanvasToContainer();
@@ -138,31 +148,27 @@ class SpriteEditor extends HTMLElement {
 
   /**
    * Called when a single pixel should change. Signature matches DataStore.setPixel.
-   * @type {(frameIndex: number, pixelIndex: number, pixel: number) => void | undefined}
    */
-  onSetPixel;
+  onSetPixel?: (frameIndex: number, pixelIndex: number, pixel: number) => void;
 
   /**
    * Called before a pencil or eraser stroke, or a selection move, changes
    * anything. Always followed by one onStrokeEnd.
-   * @type {() => void | undefined}
    */
-  onStrokeStart;
+  onStrokeStart?: () => void;
 
   /**
    * Called after the last change of a stroke or selection move.
-   * @type {() => void | undefined}
    */
-  onStrokeEnd;
+  onStrokeEnd?: () => void;
 
   /**
    * Called when a full frame should be replaced (e.g. flood fill). Signature matches DataStore.setFrame.
-   * @type {(frameIndex: number, frame: { delay?: number; pixels: number[] }) => void | undefined}
    */
-  onSetFrame;
+  onSetFrame?: (frameIndex: number, frame: SpriteFrame) => void;
 
   connectedCallback() {
-    const shadow = this.shadowRoot;
+    const shadow = this.shadowRoot!;
     if (!this.#shadowBuilt) {
       shadow.appendChild(h("style", { textContent: CSS }, null));
       this.#canvas = h("canvas", { className: "main" }, null);
@@ -197,7 +203,7 @@ class SpriteEditor extends HTMLElement {
 
   #startMarchAnimation() {
     let lastTick = 0;
-    const tick = (now) => {
+    const tick = (now: DOMHighResTimeStamp) => {
       this.#marchRaf = requestAnimationFrame(tick);
       if (
         this.#tool === TOOLS.MARQUEE &&
@@ -215,7 +221,7 @@ class SpriteEditor extends HTMLElement {
   }
 
   #bindListeners() {
-    if (this.#listenersBound) return;
+    if (this.#listenersBound || !this.#canvas) return;
     this.#listenersBound = true;
 
     this.#resizeObserver = new ResizeObserver(() =>
@@ -235,7 +241,6 @@ class SpriteEditor extends HTMLElement {
     this.#canvas.addEventListener("mousedown", (event) =>
       this.#onCanvasMouseDown(event),
     );
-    this.#onCanvasMouseMoveBound = (event) => this.#onCanvasMouseMove(event);
     this.#canvas.addEventListener("mousemove", this.#onCanvasMouseMoveBound);
     document.addEventListener("mousemove", this.#onCanvasMouseMoveBound);
 
@@ -257,13 +262,16 @@ class SpriteEditor extends HTMLElement {
         this.#onVisualViewportResize,
       );
     }
-    this.#onVisualViewportResize = null;
-    window.removeEventListener("devicePixelRatioChange", this.#onDpr);
-    window.removeEventListener("mouseup", this.#onMouseUp);
-    window.removeEventListener("blur", this.#onBlur);
-    this.#canvas.removeEventListener("mousemove", this.#onCanvasMouseMoveBound);
+    this.#onVisualViewportResize = undefined;
+    if (this.#onDpr)
+      window.removeEventListener("devicePixelRatioChange", this.#onDpr);
+    if (this.#onMouseUp) window.removeEventListener("mouseup", this.#onMouseUp);
+    if (this.#onBlur) window.removeEventListener("blur", this.#onBlur);
+    this.#canvas?.removeEventListener(
+      "mousemove",
+      this.#onCanvasMouseMoveBound,
+    );
     document.removeEventListener("mousemove", this.#onCanvasMouseMoveBound);
-    this.#onCanvasMouseMoveBound = null;
   }
 
   #setupCanvasForHighDPI() {
@@ -320,8 +328,8 @@ class SpriteEditor extends HTMLElement {
     this.#setupCanvasForHighDPI();
   }
 
-  #linePixels(x0, y0, x1, y1) {
-    const cells = [];
+  #linePixels(x0: number, y0: number, x1: number, y1: number) {
+    const cells: [number, number][] = [];
     let x = x0;
     let y = y0;
     const dx = Math.abs(x1 - x0);
@@ -345,14 +353,21 @@ class SpriteEditor extends HTMLElement {
     return cells;
   }
 
-  #clientToPixel(clientX, clientY) {
+  #clientToPixel(clientX: number, clientY: number) {
     const sprite = this.#sprite;
-    if (!sprite || this.#cellWidth <= 0 || this.#cellHeight <= 0) {
+    if (
+      !sprite ||
+      !this.#canvas ||
+      this.#cellWidth <= 0 ||
+      this.#cellHeight <= 0
+    ) {
       return null;
     }
-    const rect = this.#canvas.getBoundingClientRect();
-    const x = clientX - rect.left - this.#canvas.clientLeft;
-    const y = clientY - rect.top - this.#canvas.clientTop;
+    const canvas = this.#canvas;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left - canvas.clientLeft;
+    const y = clientY - rect.top - canvas.clientTop;
     const pixelX = Math.floor(x / this.#cellWidth);
     const pixelY = Math.floor(y / this.#cellHeight);
     if (
@@ -367,14 +382,21 @@ class SpriteEditor extends HTMLElement {
   }
 
   /** Like #clientToPixel but clamps to canvas bounds (for marquee drag outside). */
-  #clientToPixelClamped(clientX, clientY) {
+  #clientToPixelClamped(clientX: number, clientY: number) {
     const sprite = this.#sprite;
-    if (!sprite || this.#cellWidth <= 0 || this.#cellHeight <= 0) {
+    if (
+      !sprite ||
+      !this.#canvas ||
+      this.#cellWidth <= 0 ||
+      this.#cellHeight <= 0
+    ) {
       return null;
     }
-    const rect = this.#canvas.getBoundingClientRect();
-    const x = clientX - rect.left - this.#canvas.clientLeft;
-    const y = clientY - rect.top - this.#canvas.clientTop;
+    const canvas = this.#canvas;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left - canvas.clientLeft;
+    const y = clientY - rect.top - canvas.clientTop;
     const pixelX = Math.max(
       0,
       Math.min(sprite.width - 1, Math.floor(x / this.#cellWidth)),
@@ -386,21 +408,21 @@ class SpriteEditor extends HTMLElement {
     return { pixelX, pixelY };
   }
 
-  #drawPixel(pixelX, pixelY) {
+  #drawPixel(pixelX: number, pixelY: number) {
     const sprite = this.#sprite;
     if (!sprite || typeof this.onSetPixel !== "function") return;
     const pixelIndex = pixelX + pixelY * sprite.width;
     this.onSetPixel(this.#frameIndex, pixelIndex, this.#colorIndex);
   }
 
-  #erasePixel(pixelX, pixelY) {
+  #erasePixel(pixelX: number, pixelY: number) {
     const sprite = this.#sprite;
     if (!sprite || typeof this.onSetPixel !== "function") return;
     const pixelIndex = pixelX + pixelY * sprite.width;
     this.onSetPixel(this.#frameIndex, pixelIndex, TRANSPARENT);
   }
 
-  #floodFill(pixelX, pixelY) {
+  #floodFill(pixelX: number, pixelY: number) {
     const sprite = this.#sprite;
     if (!sprite || typeof this.onSetFrame !== "function") return;
     const frame = sprite.frames?.[this.#frameIndex];
@@ -413,11 +435,11 @@ class SpriteEditor extends HTMLElement {
     if (targetIndex === replacementIndex) return;
 
     const pixels = frame.pixels.slice();
-    const idx = (x, y) => x + y * w;
-    const stack = [[pixelX, pixelY]];
+    const idx = (x: number, y: number) => x + y * w;
+    const stack: [number, number][] = [[pixelX, pixelY]];
 
     while (stack.length > 0) {
-      const [x, y] = stack.pop();
+      const [x, y] = stack.pop()!;
       const i = idx(x, y);
       if (pixels[i] !== targetIndex) continue;
       pixels[i] = replacementIndex;
@@ -430,7 +452,7 @@ class SpriteEditor extends HTMLElement {
     this.onSetFrame(this.#frameIndex, { ...frame, pixels });
   }
 
-  #applyToolAt(pixelX, pixelY) {
+  #applyToolAt(pixelX: number, pixelY: number) {
     switch (this.#tool) {
       case TOOLS.PENCIL:
         this.#drawPixel(pixelX, pixelY);
@@ -478,8 +500,7 @@ class SpriteEditor extends HTMLElement {
     this.#endStroke();
   }
 
-  /** @param {number} x @param {number} y @returns {boolean} */
-  #isPointInSelection(pixelX, pixelY) {
+  #isPointInSelection(pixelX: number, pixelY: number) {
     const s = this.#selection;
     if (!s) return false;
     return (
@@ -490,13 +511,7 @@ class SpriteEditor extends HTMLElement {
     );
   }
 
-  /**
-   * @param {number} x0
-   * @param {number} y0
-   * @param {number} x1
-   * @param {number} y1
-   */
-  #normalizeSelection(x0, y0, x1, y1) {
+  #normalizeSelection(x0: number, y0: number, x1: number, y1: number) {
     const sprite = this.#sprite;
     if (!sprite) return null;
     const x = Math.max(0, Math.min(x0, x1));
@@ -507,7 +522,7 @@ class SpriteEditor extends HTMLElement {
     return { x, y, width: w, height: h };
   }
 
-  #moveSelectionTo(destX, destY) {
+  #moveSelectionTo(destX: number, destY: number) {
     const sprite = this.#sprite;
     const sel = this.#selection;
     if (
@@ -561,7 +576,7 @@ class SpriteEditor extends HTMLElement {
     };
   }
 
-  #onCanvasMouseDown(event) {
+  #onCanvasMouseDown(event: MouseEvent) {
     const sprite = this.#sprite;
     if (event.button !== 0 || !sprite) return;
     const coords = this.#clientToPixel(event.clientX, event.clientY);
@@ -600,7 +615,7 @@ class SpriteEditor extends HTMLElement {
     this.#applyToolAt(coords.pixelX, coords.pixelY);
   }
 
-  #onCanvasMouseMove(event) {
+  #onCanvasMouseMove(event: MouseEvent) {
     const sprite = this.#sprite;
     const coords = this.#clientToPixel(event.clientX, event.clientY);
 
@@ -623,6 +638,7 @@ class SpriteEditor extends HTMLElement {
         }
         this.#render();
       } else if (
+        sprite &&
         this.#isMovingSelection &&
         this.#moveStart &&
         this.#selection &&
@@ -688,7 +704,7 @@ class SpriteEditor extends HTMLElement {
 
   #render() {
     const sprite = this.#sprite;
-    if (!sprite || !this.#ctx) return;
+    if (!sprite || !this.#ctx || !this.#canvas) return;
     const cw = this.#canvas.clientWidth;
     const ch = this.#canvas.clientHeight;
     this.#ctx.clearRect(0, 0, cw, ch);
@@ -738,5 +754,11 @@ class SpriteEditor extends HTMLElement {
 }
 
 customElements.define("sprite-editor", SpriteEditor);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "sprite-editor": SpriteEditor;
+  }
+}
 
 export { TOOLS as SpriteEditorTools };

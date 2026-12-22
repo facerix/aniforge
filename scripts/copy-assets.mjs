@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,14 +26,6 @@ const assets = [
   "icons",
   "images",
   "vendor",
-  // These JavaScript modules are copied until their TypeScript migration.
-  "index.js",
-  "about.js",
-  ...["src", "components"].flatMap((dir) =>
-    readdirSync(join(root, dir))
-      .filter((file) => file.endsWith(".js"))
-      .map((file) => join(dir, file)),
-  ),
 ];
 
 mkdirSync(dist, { recursive: true });
