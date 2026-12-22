@@ -18,7 +18,22 @@ const items = DataStore.items;
 DataStore.updateItem(item);
 ```
 
-`DataStore.setPixel()` does not save; call `DataStore.flush()` after the last one. Every other change saves immediately.
+`DataStore.setPixel()` does not save; `commitEdit()` or `flush()` does. Every other change saves immediately.
+
+### Undo
+
+```javascript
+DataStore.beginEdit(); // group a gesture into one undo entry
+DataStore.setPixel(frameIndex, pixelIndex, pixel);
+DataStore.commitEdit(); // also saves
+
+DataStore.undo(); // or redo(); "undostatechange" fires when canUndo/canRedo may change
+```
+
+- Outside `beginEdit()`/`commitEdit()`, each change is its own entry.
+- New `DataStore` methods that change the current sprite must do it inside `#edit()`.
+- Never change a frame, its `pixels`, or a `palette` in place; replace it. Undo snapshots share them.
+- "History" means the sidebar of saved sprites, not undo.
 
 ### Indexed Color
 
@@ -56,6 +71,7 @@ el.dataset.id = "456";
 | File                          | Purpose                             |
 | ----------------------------- | ----------------------------------- |
 | `src/DataStore.js`            | Central data store (localStorage)   |
+| `src/UndoStack.js`            | Undo and redo states                |
 | `src/domUtils.js`             | `h()` helper, `isDevelopmentMode()` |
 | `src/palette.js`              | Default palette, color lookup       |
 | `src/frameCanvas.js`          | Draws a frame as one scaled bitmap  |

@@ -1,5 +1,5 @@
 // Service Worker for App - Development Version
-const VERSION = "0.5.0-dev";
+const VERSION = "0.6.0-dev";
 importScripts(`/sw-core.js?v=${VERSION}`);
 
 const cacheConfig = CacheConfig.create(VERSION);

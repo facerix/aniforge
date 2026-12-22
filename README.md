@@ -50,7 +50,13 @@ In localStorage, as written by `src/spriteCodec.js`:
 - `palette` and `rows` can be passed unchanged to verminslayer's `defineSprite(palette, rows)` for 16x16 sprites with up to 35 colors.
 - Keys are `currentSprite.v2` and `spriteHistory.v2`. The v1 keys (`currentSprite`, `spriteHistory`) are read once for migration and must never be written or deleted; they are the backup.
 - Unreadable data makes `DataStore.init()` reject, and the store then refuses to save. A banner says so until the page is reloaded.
-- `DataStore.setPixel()` does not save by itself; `flush()` saves once when the stroke ends. Every other change saves immediately.
+- `DataStore.setPixel()` does not save by itself; `commitEdit()` saves once when the stroke ends. Every other change saves immediately.
+
+## Undo
+
+Undo covers edits to the current sprite, up to 100, in memory only. Switching sprites or reloading clears it.
+
+Snapshots share unchanged frames and palettes with the sprite, so those are never changed in place, only replaced. `DataStore.beginEdit()` and `commitEdit()` group a mouse gesture into one entry.
 
 ## Coding Standards
 
@@ -83,6 +89,7 @@ In localStorage, as written by `src/spriteCodec.js`:
 │   ├── frameTiming.js     # Per-frame delays
 │   ├── palette.js         # Default palette, color lookup and remapping
 │   ├── spriteCodec.js     # Stored sprite format and v1 migration
+│   ├── UndoStack.js       # Undo and redo states
 │   └── uuid.js            # UUID generation
 ├── tests/                 # Unit tests (npm test)
 ├── images/                # SVG/PNG assets

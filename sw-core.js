@@ -33,6 +33,7 @@ const CacheConfig = {
       "/src/palette.js",
       "/src/ServiceWorkerManager.js",
       "/src/spriteCodec.js",
+      "/src/UndoStack.js",
       "/src/utils.js",
       "/src/uuid.js",
       "/components/ConfirmationModal.js",
@@ -75,6 +76,8 @@ const CacheConfig = {
       "/images/play.svg",
       "/images/plus.svg",
       "/images/prev.svg",
+      "/images/redo.svg",
+      "/images/undo.svg",
     ];
   },
 };

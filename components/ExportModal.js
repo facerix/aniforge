@@ -382,6 +382,10 @@ class ExportModal extends HTMLElement {
   #filenameInput = null;
   #btnExport = null;
 
+  get isOpen() {
+    return this.#modal?.open ?? false;
+  }
+
   connectedCallback() {
     const shadow = this.attachShadow({ mode: "open" });
     const styles = document.createElement("style");

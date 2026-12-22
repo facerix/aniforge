@@ -252,3 +252,342 @@ test("a history sprite keeps its own palette", async () => {
   store.loadFromHistory(id);
   assert.equal(store.palette[1], 0x111111);
 });
+
+/** Everything undo restores, copied so later mutation cannot hide a bug. */
+const contentOf = ({ currentSprite: s }) =>
+  structuredClone({
+    width: s.width,
+    height: s.height,
+    frameCount: s.frameCount,
+    palette: s.palette,
+    frames: s.frames,
+  });
+
+/** Two 2x1 frames with an empty undo stack. */
+async function undoStore() {
+  const store = await readyStore();
+  store.import(
+    JSON.stringify({
+      ...v1Sprite("u", ["#ff0000", 0]),
+      frameCount: 2,
+      frames: [
+        { delay: 83, pixels: ["#ff0000", 0] },
+        { delay: 50, pixels: [0, "#ff0000"] },
+      ],
+    }),
+  );
+  return store;
+}
+
+const EDITS = {
+  setPixel: (store) => store.setPixel(1, 0, 2),
+  setFrame: (store) => store.setFrame(1, { delay: 10, pixels: [2, 2] }),
+  setFrameDelay: (store) => store.setFrameDelay(1, 999),
+  addFrame: (store) => store.addFrame(1),
+  "addFrame at the end": (store) => store.addFrame(),
+  deleteFrame: (store) => store.deleteFrame(0),
+  "resizeSprite smaller": (store) => store.resizeSprite(1, 1),
+  "resizeSprite larger": (store) => store.resizeSprite(3, 2),
+  setPaletteColor: (store) => store.setPaletteColor(1, 0x123456),
+};
+for (const [name, edit] of Object.entries(EDITS)) {
+  test(`undo and redo ${name}`, async () => {
+    const store = await undoStore();
+    const { currentSprite } = store;
+    const before = contentOf(store);
+    edit(store);
+    const after = contentOf(store);
+    assert.notDeepEqual(after, before);
+
+    // Twice, to catch a restored snapshot being changed by later steps.
+    for (let i = 0; i < 2; i++) {
+      assert.equal(store.undo(), true);
+      assert.deepEqual(contentOf(store), before);
+      assert.equal(store.canUndo, false);
+      assert.equal(store.redo(), true);
+      assert.deepEqual(contentOf(store), after);
+      assert.equal(store.canRedo, false);
+    }
+    assert.equal(store.currentSprite, currentSprite);
+  });
+}
+
+test("mixed edits undo in reverse order", async () => {
+  const store = await undoStore();
+  const states = [contentOf(store)];
+  for (const edit of Object.values(EDITS)) {
+    edit(store);
+    states.push(contentOf(store));
+  }
+  for (const state of states.slice(0, -1).reverse()) {
+    store.undo();
+    assert.deepEqual(contentOf(store), state);
+  }
+  assert.equal(store.canUndo, false);
+  for (const state of states.slice(1)) {
+    store.redo();
+    assert.deepEqual(contentOf(store), state);
+  }
+});
+
+test("undo with nothing to undo changes nothing", async () => {
+  const store = await undoStore();
+  writes.length = 0;
+  assert.equal(store.undo(), false);
+  assert.equal(store.redo(), false);
+  assert.deepEqual(writes, []);
+});
+
+test("everything between beginEdit and commitEdit is one entry", async () => {
+  const store = await undoStore();
+  const before = contentOf(store);
+  writes.length = 0;
+  store.beginEdit();
+  store.setPixel(0, 0, 2);
+  store.setPixel(0, 1, 2);
+  assert.deepEqual(writes, []);
+  store.commitEdit();
+  assert.deepEqual(writes, [CURRENT_V2]);
+  store.undo();
+  assert.deepEqual(contentOf(store), before);
+  assert.equal(store.canUndo, false);
+});
+
+test("undo and redo are unavailable during an edit", async () => {
+  const store = await undoStore();
+  store.setPixel(0, 0, 2);
+  store.beginEdit();
+  store.setPixel(0, 1, 2);
+  assert.equal(store.canUndo, false);
+  assert.equal(store.undo(), false);
+  assert.equal(store.getPixel(0, 1), 2);
+  store.commitEdit();
+  assert.equal(store.canUndo, true);
+});
+
+test("edits that change nothing add no entry", async () => {
+  const store = await undoStore();
+  const { pixels, delay } = store.getFrame(0);
+  store.setPixel(0, 0, pixels[0]);
+  store.setFrameDelay(0, delay);
+  store.setPaletteColor(1, store.palette[1]);
+  store.setFrame(0, { delay, pixels: [...pixels] });
+  store.resizeSprite(2, 1);
+  store.beginEdit();
+  store.commitEdit();
+  store.beginEdit();
+  store.setPixel(0, 0, 2);
+  store.setPixel(0, 0, pixels[0]);
+  store.commitEdit();
+  assert.equal(store.canUndo, false);
+});
+
+test("a no-op edit keeps redo", async () => {
+  const store = await undoStore();
+  store.setPixel(0, 0, 2);
+  store.undo();
+  store.beginEdit();
+  store.commitEdit();
+  assert.equal(store.canRedo, true);
+});
+
+test("rejected edits add no entry", async () => {
+  const store = await undoStore();
+  assert.throws(() => store.setPixel(0, 0, 999));
+  assert.throws(() => store.setPixel(0, 99, 1));
+  assert.throws(() => store.setFrame(0, { pixels: [1] }));
+  assert.throws(() => store.setPaletteColor(0, 1));
+  assert.equal(store.canUndo, false);
+});
+
+test("setFrame does not keep the caller's pixel array", async () => {
+  const store = await undoStore();
+  const pixels = [2, 2];
+  store.setFrame(0, { pixels });
+  pixels[0] = 1;
+  assert.deepEqual(store.getFrame(0).pixels, [2, 2]);
+});
+
+test("beginEdit and commitEdit must pair up", async () => {
+  const store = await undoStore();
+  assert.throws(() => store.commitEdit(), /No edit/);
+  store.beginEdit();
+  assert.throws(() => store.beginEdit(), /already/);
+  store.commitEdit();
+  assert.throws(() => store.commitEdit(), /No edit/);
+});
+
+test("beginEdit throws before init", async () => {
+  const store = await freshStore();
+  assert.throws(() => store.beginEdit());
+});
+
+const SWAPS = {
+  newSprite: (store) => store.newSprite(),
+  import: (store) => store.import(JSON.stringify(v1Sprite("i", [0, 0]))),
+  loadFromHistory: (store) => store.loadFromHistory("h"),
+  "currentSprite setter": (store) => {
+    store.currentSprite = JSON.parse(JSON.stringify(store.currentSprite));
+  },
+};
+async function swapStore() {
+  stored.set(HISTORY_V1, JSON.stringify([v1Sprite("h", ["#00ff00", 0])]));
+  return undoStore();
+}
+for (const [name, swap] of Object.entries(SWAPS)) {
+  test(`${name} clears undo and redo`, async () => {
+    const store = await swapStore();
+    store.setPixel(0, 0, 2);
+    store.setPixel(0, 1, 2);
+    store.undo();
+    swap(store);
+    assert.equal(store.canUndo, false);
+    assert.equal(store.canRedo, false);
+  });
+
+  test(`${name} is refused during an edit`, async () => {
+    const store = await swapStore();
+    const { currentSprite } = store;
+    const historyIds = store.spriteHistory.map((s) => s.id);
+    store.beginEdit();
+    assert.throws(() => swap(store), /during an edit/);
+    assert.equal(store.currentSprite, currentSprite);
+    assert.deepEqual(
+      store.spriteHistory.map((s) => s.id),
+      historyIds,
+    );
+  });
+}
+
+test("an import that cannot be read keeps the undo stack", async () => {
+  const store = await undoStore();
+  store.setPixel(0, 0, 2);
+  assert.throws(() => store.import("{}"));
+  assert.equal(store.canUndo, true);
+});
+
+test("undo keeps the sidebar row and current sprite linked", async () => {
+  const store = await swapStore();
+  store.loadFromHistory("h");
+  store.setPixel(0, 1, 1);
+  store.undo();
+  assert.equal(store.spriteHistory[0], store.currentSprite);
+  store.loadFromHistory("u");
+  assert.deepEqual(
+    store.spriteHistory.map((s) => s.id),
+    ["u", "h"],
+  );
+});
+
+test("undo saves the restored sprite", async () => {
+  const store = await undoStore();
+  const before = stored.get(CURRENT_V2);
+  store.setPixel(0, 0, 2);
+  store.flush();
+  assert.notEqual(stored.get(CURRENT_V2), before);
+  store.undo();
+  assert.equal(stored.get(CURRENT_V2), before);
+});
+
+test("an edit that cannot be saved can still be undone", async () => {
+  const store = await undoStore();
+  const before = contentOf(store);
+  const { setItem } = window.localStorage;
+  window.localStorage.setItem = () => {
+    throw new Error("quota");
+  };
+  store.beginEdit();
+  store.setPixel(0, 0, 2);
+  assert.throws(() => store.commitEdit(), /quota/);
+  assert.throws(() => store.resizeSprite(3, 3), /quota/);
+
+  // The screen follows memory even when the undone sprite cannot be saved.
+  let updates = 0;
+  store.addEventListener("change", () => updates++);
+  assert.throws(() => store.undo(), /quota/);
+  assert.equal(updates, 1);
+
+  window.localStorage.setItem = setItem;
+  store.flush();
+  assert.deepEqual(storedPixelRows(), ["2."]);
+  store.undo();
+  assert.deepEqual(contentOf(store), before);
+});
+
+test("undo events say which frame changed", async () => {
+  const store = await undoStore();
+  const focused = [];
+  store.addEventListener("change", (e) => focused.push(e.detail.focusFrame));
+  const focusAfter = (action) => {
+    focused.length = 0;
+    action();
+    return focused.at(-1);
+  };
+
+  assert.equal(
+    focusAfter(() => store.setPixel(1, 0, 2)),
+    undefined,
+  );
+  assert.equal(
+    focusAfter(() => store.undo()),
+    1,
+  );
+  assert.equal(
+    focusAfter(() => store.redo()),
+    1,
+  );
+  // Redoing the removal of the last frame leaves only frame 0 to show.
+  store.deleteFrame(1);
+  assert.equal(
+    focusAfter(() => store.undo()),
+    1,
+  );
+  assert.equal(
+    focusAfter(() => store.redo()),
+    0,
+  );
+  store.setPaletteColor(1, 0x123456);
+  assert.equal(
+    focusAfter(() => store.undo()),
+    null,
+  );
+  store.resizeSprite(5, 5);
+  assert.equal(
+    focusAfter(() => store.undo()),
+    null,
+  );
+});
+
+test("a no-op edit does not mislead the frame focus of older entries", async () => {
+  const store = await undoStore();
+  store.setPixel(1, 0, 2);
+  store.beginEdit();
+  store.setPixel(0, 1, 2);
+  store.setPixel(0, 1, 0);
+  store.commitEdit();
+  let focus;
+  store.addEventListener("change", (e) => (focus = e.detail.focusFrame));
+  store.undo();
+  assert.equal(focus, 1);
+});
+
+test("undostatechange fires when availability may change", async () => {
+  const store = await undoStore();
+  const seen = [];
+  store.addEventListener("undostatechange", () =>
+    seen.push([store.canUndo, store.canRedo]),
+  );
+  store.beginEdit();
+  store.setPixel(0, 0, 2);
+  assert.deepEqual(seen, []);
+  store.commitEdit();
+  store.undo();
+  store.redo();
+  store.newSprite();
+  assert.deepEqual(seen, [
+    [true, false],
+    [false, true],
+    [true, false],
+    [false, false],
+  ]);
+});

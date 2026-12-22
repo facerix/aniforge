@@ -1,7 +1,7 @@
 /**
  * Main pixel editor: grid canvas, drawing tools, viewport sizing.
  *
- * Data flow: parent sets `sprite`, `onSetPixel`, `onStrokeEnd`, and `onSetFrame` (see getters/setters below).
+ * Data flow: parent sets `sprite`, `onSetPixel`, `onSetFrame`, `onStrokeStart`, and `onStrokeEnd` (see getters/setters below).
  */
 
 import { h } from "/src/domUtils.js";
@@ -53,6 +53,8 @@ class SpriteEditor extends HTMLElement {
   #cellWidth = 0;
   #cellHeight = 0;
   #isDrawing = false;
+  /** True between onStrokeStart and onStrokeEnd. */
+  #strokeOpen = false;
   #lastPixel = null;
   #frameIndex = 0;
   #colorIndex = 1;
@@ -141,7 +143,14 @@ class SpriteEditor extends HTMLElement {
   onSetPixel;
 
   /**
-   * Called after the last onSetPixel of a pencil or eraser stroke.
+   * Called before a pencil or eraser stroke, or a selection move, changes
+   * anything. Always followed by one onStrokeEnd.
+   * @type {() => void | undefined}
+   */
+  onStrokeStart;
+
+  /**
+   * Called after the last change of a stroke or selection move.
    * @type {() => void | undefined}
    */
   onStrokeEnd;
@@ -167,7 +176,14 @@ class SpriteEditor extends HTMLElement {
     this.#startMarchAnimation();
   }
 
+  /** Drop the marquee, for when the pixels under it change from outside. */
+  clearSelection() {
+    this.#selection = null;
+    this.#render();
+  }
+
   disconnectedCallback() {
+    this.#endCanvasStroke();
     if (this.#syncCanvasRaf) {
       cancelAnimationFrame(this.#syncCanvasRaf);
       this.#syncCanvasRaf = 0;
@@ -427,11 +443,22 @@ class SpriteEditor extends HTMLElement {
     }
   }
 
+  #startStroke() {
+    this.#endStroke(); // in case its mouseup never arrived
+    this.onStrokeStart?.();
+    this.#strokeOpen = true;
+  }
+
+  #endStroke() {
+    if (!this.#strokeOpen) return;
+    this.#strokeOpen = false;
+    this.onStrokeEnd?.();
+  }
+
+  /** Runs on every mouseup and blur, so often there is nothing to end. */
   #endCanvasStroke() {
-    const wasDrawing = this.#isDrawing;
     this.#isDrawing = false;
     this.#lastPixel = null;
-    if (wasDrawing) this.onStrokeEnd?.();
     if (this.#tool === TOOLS.MARQUEE) {
       if (this.#isSelecting && this.#selectionStart) {
         this.#isSelecting = false;
@@ -447,6 +474,8 @@ class SpriteEditor extends HTMLElement {
         this.#render();
       }
     }
+    // Last, because saving may throw.
+    this.#endStroke();
   }
 
   /** @param {number} x @param {number} y @returns {boolean} */
@@ -543,6 +572,7 @@ class SpriteEditor extends HTMLElement {
         this.#selection &&
         this.#isPointInSelection(coords.pixelX, coords.pixelY)
       ) {
+        this.#startStroke();
         this.#isMovingSelection = true;
         this.#moveStart = coords;
       } else {
@@ -564,6 +594,7 @@ class SpriteEditor extends HTMLElement {
       this.#floodFill(coords.pixelX, coords.pixelY);
       return;
     }
+    this.#startStroke();
     this.#isDrawing = true;
     this.#lastPixel = coords;
     this.#applyToolAt(coords.pixelX, coords.pixelY);

@@ -1,10 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-
-<!-- Uploaded to: SVG Repo, www.svgrepo.com, Generator: SVG Repo Mixer Tools -->
-<svg fill="#000000" height="800px" width="800px" version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" 
-	 viewBox="0 0 24 24" xml:space="preserve">
-<g>
-	<polygon points="13,13 13,11 11,11 11,13 9,13 9,15 11,15 11,17 13,17 13,15 15,15 15,13 	"/>
-	<path d="M19,7V6h-1V5h-1V4h-1V3h-1V2H5v1H4v18h1v1h14v-1h1V7H19z M18,19h-1v1H7v-1H6V5h1V4h5v6h6V19z M16,7v1h-2V6h1v1H16z"/>
-</g>
+<?xml version="1.0" encoding="utf-8"?><!-- Uploaded to: SVG Repo, www.svgrepo.com, Generator: SVG Repo Mixer Tools -->
+<svg width="800px" height="800px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M19 22h-7v-2h7V10h-6V4H5v8H3V2h12v2h2v2h2v2h2v14h-2zM17 6h-2v2h2V6zM8 19h3v-2H8v-3H6v3H3v2h3v3h2v-3z" fill="#000000"/>
 </svg>

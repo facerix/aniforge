@@ -214,6 +214,10 @@ class ConfirmationModal extends HTMLElement {
     super();
   }
 
+  get isOpen() {
+    return this.#modal?.open ?? false;
+  }
+
   connectedCallback() {
     const shadow = this.attachShadow({ mode: "open" });
     const styles = document.createElement("style");
