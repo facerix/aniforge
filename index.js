@@ -34,7 +34,8 @@ whenLoaded.then(async () => {
   spriteEditor.onSetPixel = (frameIndex, pixelIndex, pixel) => {
     DataStore.setPixel(frameIndex, pixelIndex, pixel);
   };
-  spriteEditor.onStrokeEnd = () => DataStore.flush();
+  spriteEditor.onStrokeStart = () => DataStore.beginEdit();
+  spriteEditor.onStrokeEnd = () => DataStore.commitEdit();
   // Closing or reloading mid-stroke must not lose it.
   window.addEventListener("pagehide", () => DataStore.flush());
   spriteEditor.onSetFrame = (frameIndex, frame) => {
@@ -94,6 +95,56 @@ whenLoaded.then(async () => {
   });
   spriteHeightInput.addEventListener("change", () => {
     applySpriteDimensionsFromInputs();
+  });
+
+  // init undo and redo
+  const undoButton = document.getElementById("btn-undo");
+  const redoButton = document.getElementById("btn-redo");
+  DataStore.addEventListener("undostatechange", () => {
+    undoButton.disabled = !DataStore.canUndo;
+    redoButton.disabled = !DataStore.canRedo;
+  });
+  function performUndo() {
+    // The marquee may no longer be over the pixels it was drawn around.
+    if (DataStore.canUndo) spriteEditor.clearSelection();
+    DataStore.undo();
+  }
+  function performRedo() {
+    if (DataStore.canRedo) spriteEditor.clearSelection();
+    DataStore.redo();
+  }
+  undoButton.addEventListener("click", performUndo);
+  redoButton.addEventListener("click", performRedo);
+
+  /** Typing that has not been applied yet; the browser's own undo handles it. */
+  function hasUnappliedTyping(target) {
+    switch (target) {
+      case spriteWidthInput:
+        return target.value !== String(DataStore.width);
+      case spriteHeightInput:
+        return target.value !== String(DataStore.height);
+      case frameDelayInput:
+        return target.value !== String(DataStore.getFrame(currentFrame)?.delay);
+      default:
+        return false;
+    }
+  }
+  document.addEventListener("keydown", (event) => {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+    if (confirmationModal.isOpen || exportModal.isOpen) return;
+    const key = event.key.toLowerCase();
+    const isUndo = key === "z" && !event.shiftKey;
+    const isRedo =
+      (key === "z" && event.shiftKey) ||
+      (key === "y" && event.ctrlKey && !event.shiftKey);
+    if (!isUndo && !isRedo) return;
+    if (hasUnappliedTyping(event.target)) return;
+    event.preventDefault();
+    if (isUndo) {
+      performUndo();
+    } else {
+      performRedo();
+    }
   });
 
   // init controls
@@ -315,6 +366,8 @@ whenLoaded.then(async () => {
       case "update":
         if (evt.detail.affectedRecords?.includes("currentSprite")) {
           currentSprite = evt.detail.currentSprite;
+          // Undo and redo show the frame they changed.
+          currentFrame = evt.detail.focusFrame ?? currentFrame;
           spriteEditor.sprite = currentSprite;
           spritePreview.sprite = currentSprite;
           const frameCount = currentSprite?.frameCount ?? 1;
