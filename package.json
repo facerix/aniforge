@@ -8,10 +8,10 @@
     "vendor": "node scripts/vendor.mjs",
     "postinstall": "node scripts/vendor.mjs",
     "start": "pnpm dev",
-    "dev": "pnpm build && concurrently -k -n ts,assets,serve \"npm:dev:ts\" \"npm:dev:assets\" \"npm:dev:serve\"",
+    "dev": "pnpm build && concurrently -k -n ts,assets,serve \"pnpm dev:ts\" \"pnpm dev:assets\" \"pnpm dev:serve\"",
     "dev:ts": "tsc --watch --preserveWatchOutput",
-    "dev:assets": "chokidar 'index.js' 'about.js' 'src/*.js' 'components/*.js' '*.html' 'main.css' 'manifest.json' '*.svg' '*.ico' '*.png' 'sw*.js' 'icons/**' 'images/**' 'fonts/**' 'vendor/**' -c 'node scripts/copy-assets.mjs'",
-    "dev:serve": "live-server dist --no-browser --host=127.0.0.1",
+    "dev:assets": "chokidar '*.html' 'main.css' 'manifest.json' 'LICENSE' '*.svg' '*.ico' '*.png' 'sw*.js' 'icons/**' 'images/**' 'fonts/**' 'vendor/**' -c 'node scripts/copy-assets.mjs'",
+    "dev:serve": "live-server dist --no-browser",
     "build": "node scripts/copy-assets.mjs --clean && tsc",
     "typecheck": "tsc --noEmit",
     "test": "pnpm build && node --test",
@@ -19,7 +19,8 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "deploy:changed": "bash scripts/deploy-changed.sh"
+    "deploy": ". ./.env && : \"${DEPLOY_TARGET:?Set DEPLOY_TARGET in .env}\" && pnpm build && rsync -avz --delete -- dist/ \"$DEPLOY_TARGET\"",
+    "deploy:dry-run": ". ./.env && : \"${DEPLOY_TARGET:?Set DEPLOY_TARGET in .env}\" && pnpm build && rsync -avzn --delete -- dist/ \"$DEPLOY_TARGET\""
   },
   "author": "Rylee Corradini",
   "license": "GPL-3.0",

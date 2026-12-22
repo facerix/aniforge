@@ -2,9 +2,15 @@
 // Provides centralized management of service worker lifecycle
 import { isDevelopmentMode } from "./domUtils.js";
 
+interface CacheInfo {
+  cacheName: string;
+  version: string;
+}
+
 export class ServiceWorkerManager {
+  static instance?: ServiceWorkerManager;
   #isRegistered = false;
-  #registration = null;
+  #registration: ServiceWorkerRegistration | null = null;
   #listenersSetup = false;
   #developmentMode = isDevelopmentMode();
   #swFile = this.#developmentMode ? "/sw-dev.js" : "/sw.js";
@@ -49,8 +55,8 @@ export class ServiceWorkerManager {
 
     try {
       if (document.readyState === "loading") {
-        await new Promise((resolve) => {
-          window.addEventListener("load", resolve, { once: true });
+        await new Promise<void>((resolve) => {
+          window.addEventListener("load", () => resolve(), { once: true });
         });
       }
 
@@ -75,8 +81,8 @@ export class ServiceWorkerManager {
     if (!this.#registration) return;
 
     const active = this.#registration.active;
-    const waiting = this.#registration.waiting;
-    const installing = this.#registration.installing;
+    const waiting = this.#registration?.waiting;
+    const installing = this.#registration?.installing;
     const controller = navigator.serviceWorker.controller;
 
     if (
@@ -130,11 +136,11 @@ export class ServiceWorkerManager {
 
     setTimeout(async () => {
       if (
-        this.#registration.waiting &&
+        this.#registration?.waiting &&
         navigator.serviceWorker.controller &&
         !this.#isUpdating
       ) {
-        const waitingWorker = this.#registration.waiting;
+        const waitingWorker = this.#registration?.waiting;
 
         try {
           const currentVersion = await this.getVersion();
@@ -157,7 +163,7 @@ export class ServiceWorkerManager {
     }, 0);
 
     this.#registration.addEventListener("updatefound", () => {
-      const newWorker = this.#registration.installing;
+      const newWorker = this.#registration?.installing;
       if (!newWorker) return;
 
       console.log(`[AniForge] New service worker installing...`);
@@ -168,7 +174,8 @@ export class ServiceWorkerManager {
         );
 
         if (
-          (newWorker.state === "installed" || newWorker.state === "waiting") &&
+          (newWorker.state === "installed" ||
+            newWorker === this.#registration?.waiting) &&
           navigator.serviceWorker.controller &&
           !this.#isUpdating
         ) {
@@ -214,7 +221,7 @@ export class ServiceWorkerManager {
     this.#listenersSetup = true;
   }
 
-  #dispatchUpdateEvent(pendingWorker) {
+  #dispatchUpdateEvent(pendingWorker: ServiceWorker | null) {
     if (this.#isUpdating) {
       console.log(
         `[AniForge] Update already in progress, skipping notification`,
@@ -225,7 +232,7 @@ export class ServiceWorkerManager {
     const event = new CustomEvent("sw-update-available", {
       detail: {
         registration: this.#registration,
-        pendingWorker: pendingWorker || this.#registration.waiting,
+        pendingWorker: pendingWorker || this.#registration?.waiting || null,
       },
     });
     window.dispatchEvent(event);
@@ -242,9 +249,9 @@ export class ServiceWorkerManager {
       await this.#registration.update();
 
       setTimeout(() => {
-        if (this.#registration.waiting && navigator.serviceWorker.controller) {
+        if (this.#registration?.waiting && navigator.serviceWorker.controller) {
           console.log(`[AniForge] Update check found waiting service worker`);
-          this.#dispatchUpdateEvent(this.#registration.waiting);
+          this.#dispatchUpdateEvent(this.#registration?.waiting);
         }
       }, 100);
     } catch (error) {
@@ -261,19 +268,16 @@ export class ServiceWorkerManager {
   }
 
   async getCacheInfo() {
-    if (!this.#registration || !this.#registration.active) {
-      return null;
-    }
+    const active = this.#registration?.active;
+    if (!active) return null;
 
-    return new Promise((resolve) => {
-      const messageChannel = new window.MessageChannel();
+    return new Promise<CacheInfo>((resolve) => {
+      const messageChannel = new MessageChannel();
       messageChannel.port1.onmessage = (event) => {
         resolve(event.data);
       };
 
-      this.#registration.active.postMessage({ type: "GET_CACHE_INFO" }, [
-        messageChannel.port2,
-      ]);
+      active.postMessage({ type: "GET_CACHE_INFO" }, [messageChannel.port2]);
     });
   }
 
@@ -297,14 +301,14 @@ export class ServiceWorkerManager {
     }
 
     const pendingWorker =
-      this.#registration.waiting || this.#registration.installing;
+      this.#registration?.waiting || this.#registration?.installing;
     if (!pendingWorker) {
       return null;
     }
 
     try {
-      return new Promise((resolve) => {
-        const messageChannel = new window.MessageChannel();
+      return new Promise<string | null>((resolve) => {
+        const messageChannel = new MessageChannel();
         const timeout = setTimeout(() => {
           messageChannel.port1.close();
           resolve(null);
@@ -316,7 +320,7 @@ export class ServiceWorkerManager {
           resolve(event.data?.version || null);
         };
 
-        messageChannel.port1.onerror = () => {
+        messageChannel.port1.onmessageerror = () => {
           clearTimeout(timeout);
           messageChannel.port1.close();
           resolve(null);
@@ -335,14 +339,14 @@ export class ServiceWorkerManager {
     }
   }
 
-  #dispatchUpdateProgress(status) {
+  #dispatchUpdateProgress(status: string) {
     const event = new CustomEvent("sw-update-progress", {
       detail: { status },
     });
     window.dispatchEvent(event);
   }
 
-  async skipWaiting(worker = null) {
+  async skipWaiting(worker: ServiceWorker | null = null) {
     const targetWorker = worker || this.#registration?.waiting;
 
     if (!this.#registration || !targetWorker) {
@@ -354,7 +358,7 @@ export class ServiceWorkerManager {
     console.log(`[AniForge] Sending SKIP_WAITING message to service worker`);
     targetWorker.postMessage({ type: "SKIP_WAITING" });
 
-    return new Promise((resolve) => {
+    return new Promise<void>((resolve) => {
       let resolved = false;
 
       const handleControllerChange = () => {
@@ -366,8 +370,8 @@ export class ServiceWorkerManager {
           );
           setTimeout(() => {
             if (
-              !this.#registration.waiting ||
-              this.#registration.waiting !== targetWorker
+              !this.#registration?.waiting ||
+              this.#registration?.waiting !== targetWorker
             ) {
               console.log(`[AniForge] Old waiting worker has been terminated`);
               this.#dispatchUpdateProgress("Preparing to reload...");
@@ -410,7 +414,9 @@ export class ServiceWorkerManager {
         }
       };
 
-      const handleMessage = (event) => {
+      const handleMessage = (
+        event: MessageEvent<{ type?: string; version?: string }>,
+      ) => {
         if (event.data && event.data.type === "SW_ACTIVATED") {
           console.log(
             `[AniForge] Service worker confirmed activation: ${event.data.version}`,
@@ -495,7 +501,7 @@ export class ServiceWorkerManager {
     }
   }
 
-  async handleUpdateNow(pendingWorker) {
+  async handleUpdateNow(pendingWorker: ServiceWorker | null) {
     if (this.#isUpdating) {
       console.log(`[AniForge] Update already in progress`);
       return;
@@ -516,8 +522,8 @@ export class ServiceWorkerManager {
       }
 
       if (
-        this.#registration.waiting &&
-        this.#registration.waiting === pendingWorker
+        this.#registration?.waiting &&
+        this.#registration?.waiting === pendingWorker
       ) {
         this.#dispatchUpdateProgress("Waiting for old worker to terminate...");
         console.warn(
@@ -525,7 +531,7 @@ export class ServiceWorkerManager {
         );
         await new Promise((resolve) => setTimeout(resolve, 1000));
 
-        if (this.#registration.waiting === pendingWorker) {
+        if (this.#registration?.waiting === pendingWorker) {
           console.error(
             `[AniForge] Error: Waiting worker still exists. This may cause multiple workers.`,
           );

@@ -6,6 +6,15 @@
 
 import "/components/SpriteThumbnail.js";
 
+import { h } from "/src/domUtils.js";
+import type { ComponentEventListener } from "/src/domUtils.js";
+import type { Sprite } from "/src/spriteTypes.js";
+
+interface HistoryEvents {
+  select: { id: string };
+  remove: { id: string };
+}
+
 const CSS_TEMPLATE = `
 :host > ul {
     width: 100px;
@@ -65,8 +74,9 @@ const CSS_TEMPLATE = `
 `;
 
 class HistoryList extends HTMLElement {
-  #items = [];
-  #boundHandleClick = null;
+  declare addEventListener: ComponentEventListener<HistoryEvents>;
+  #items: readonly Sprite[] = [];
+  #boundHandleClick: (event: Event) => void;
   #ready = false;
 
   constructor() {
@@ -77,12 +87,11 @@ class HistoryList extends HTMLElement {
 
   connectedCallback() {
     if (this.#ready) return;
-    const shadow = this.shadowRoot;
-    const style = document.createElement("style");
-    style.textContent = CSS_TEMPLATE;
+    const shadow = this.shadowRoot!;
+    const style = h("style", { textContent: CSS_TEMPLATE });
     shadow.appendChild(style);
 
-    const listContainer = document.createElement("ul");
+    const listContainer = h("ul");
     shadow.appendChild(listContainer);
 
     this.setupEventListeners();
@@ -99,15 +108,17 @@ class HistoryList extends HTMLElement {
   }
 
   setupEventListeners() {
-    this.shadowRoot.addEventListener("click", this.#boundHandleClick);
+    this.shadowRoot!.addEventListener("click", this.#boundHandleClick);
   }
 
   cleanupEventListeners() {
-    this.shadowRoot.removeEventListener("click", this.#boundHandleClick);
+    this.shadowRoot!.removeEventListener("click", this.#boundHandleClick);
   }
 
-  handleClick(event) {
-    const removeBtn = event.target.closest("button.remove-from-history");
+  handleClick(event: Event) {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const removeBtn = target.closest("button.remove-from-history");
     if (removeBtn) {
       event.preventDefault();
       const li = removeBtn.closest("li");
@@ -123,8 +134,8 @@ class HistoryList extends HTMLElement {
       return;
     }
 
-    const li = event.target.closest("li");
-    if (li) {
+    const li = target.closest("li");
+    if (li?.dataset.id) {
       this.dispatchEvent(
         new CustomEvent("select", { detail: { id: li.dataset.id } }),
       );
@@ -132,20 +143,20 @@ class HistoryList extends HTMLElement {
   }
 
   #regenerateHistoryListItems() {
-    const listContainer = this.shadowRoot.querySelector("ul");
+    const listContainer = this.shadowRoot!.querySelector("ul")!;
     listContainer.innerHTML = "";
     this.#items.forEach((item) => {
-      const li = document.createElement("li");
+      const li = h("li");
       li.dataset.id = item.id;
 
-      const thumbnail = document.createElement("sprite-thumbnail");
+      const thumbnail = h("sprite-thumbnail");
       const { width, height, palette } = item;
       if (item.frames && item.frames.length > 0) {
         thumbnail.spriteData = { ...item.frames[0], width, height, palette };
       }
       li.appendChild(thumbnail);
 
-      const removeBtn = document.createElement("button");
+      const removeBtn = h("button");
       removeBtn.type = "button";
       removeBtn.className = "remove-from-history";
       removeBtn.setAttribute("aria-label", "Remove from history");
@@ -157,10 +168,7 @@ class HistoryList extends HTMLElement {
     });
   }
 
-  /**
-   * @param {array} items
-   */
-  set items(items) {
+  set items(items: readonly Sprite[]) {
     this.#items = items;
     this.#regenerateHistoryListItems();
     this.render();
@@ -169,5 +177,11 @@ class HistoryList extends HTMLElement {
 
 // Register the custom element
 customElements.define("history-list", HistoryList);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "history-list": HistoryList;
+  }
+}
 
 export default HistoryList;

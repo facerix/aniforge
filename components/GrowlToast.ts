@@ -72,8 +72,8 @@ const CSS = `
 `;
 
 class GrowlToast extends HTMLElement {
-  #toast = null;
-  #hideTimer = null;
+  #toast: HTMLDivElement | null = null;
+  #hideTimer: number | null = null;
 
   constructor() {
     super();
@@ -83,9 +83,7 @@ class GrowlToast extends HTMLElement {
     this.setAttribute("popover", "auto");
 
     const shadow = this.attachShadow({ mode: "open" });
-    const styles = document.createElement("style");
-    styles.textContent = CSS;
-    shadow.appendChild(styles);
+    shadow.appendChild(h("style", { textContent: CSS }));
 
     this.#toast = h("div", { className: "toast" }, []);
     shadow.appendChild(this.#toast);
@@ -106,14 +104,13 @@ class GrowlToast extends HTMLElement {
 
   /**
    * Show an ephemeral message. Auto-hides after `duration` ms.
-   * @param {string} message - Text to display
-   * @param {{ duration?: number }} [options] - duration in ms (default: 3000)
    */
-  show(message, options = {}) {
+  show(message: string, options: { duration?: number } = {}) {
     const { duration = 3000 } = options;
 
     this.#clearTimer();
 
+    if (!this.#toast) throw new Error("Toast is not mounted");
     this.#toast.textContent = message;
 
     try {
@@ -137,5 +134,11 @@ class GrowlToast extends HTMLElement {
 }
 
 customElements.define("growl-toast", GrowlToast);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "growl-toast": GrowlToast;
+  }
+}
 
 export default GrowlToast;

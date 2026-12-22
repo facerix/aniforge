@@ -6,7 +6,7 @@
  *   const modal = document.querySelector('export-modal');
  *   modal.addEventListener('export', (evt) => { evt.detail.blob, evt.detail.filename, evt.detail.approximated });
  *   modal.addEventListener('cancel', () => { ... });
- *   modal.showModal(sprite);
+ *   modal.showModal(sprite: Sprite | null);
  */
 
 import { h, CreateSvg } from "/src/domUtils.js";
@@ -16,6 +16,14 @@ import {
   frameDelayOrDefault,
 } from "/src/frameTiming.js";
 import { colorHex, toGifColorTable, TRANSPARENT } from "/src/palette.js";
+
+import type { ComponentEventListener } from "/src/domUtils.js";
+import type { Palette, Sprite, SpriteFrame } from "/src/spriteTypes.js";
+
+interface ExportEvents {
+  export: { blob: Blob; filename: string; approximated: boolean };
+  growl: { message: string };
+}
 
 const closeIconSvg = CreateSvg(
   '<path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
@@ -277,19 +285,13 @@ const CSS = `
 
 /**
  * Render a single frame's pixels to a 2D context at the given offset.
- * @param {CanvasRenderingContext2D} ctx
- * @param {{ pixels: number[] }} frame
- * @param {(number|null)[]} palette
- * @param {number} frameWidth - sprite width in pixels (row stride for frame.pixels)
- * @param {number} offsetX
- * @param {number} scale - pixel scale (1 = 1:1)
  */
 function drawFrameToContext(
-  ctx,
-  frame,
-  palette,
-  frameWidth,
-  offsetX,
+  ctx: CanvasRenderingContext2D,
+  frame: SpriteFrame,
+  palette: Palette,
+  frameWidth: number,
+  offsetX: number,
   scale = 1,
 ) {
   const w = frameWidth;
@@ -305,12 +307,8 @@ function drawFrameToContext(
 
 /**
  * Build sprite-sheet dimensions: all frames in a horizontal row.
- * @param {{ width: number; height: number; frames: { pixels: number[] }[] }} sprite
- * @param {number} scale
- * @param {number} gap
- * @returns {{ sheetWidth: number; sheetHeight: number; frameWidth: number; frameHeight: number }}
  */
-function spriteSheetLayout(sprite, scale = 1, gap = 1) {
+function spriteSheetLayout(sprite: Sprite, scale = 1, gap = 1) {
   const fw = sprite.width * scale;
   const fh = sprite.height * scale;
   const n = sprite.frames.length;
@@ -321,11 +319,8 @@ function spriteSheetLayout(sprite, scale = 1, gap = 1) {
 
 /**
  * Create sprite-sheet canvas (1:1 pixel scale for export quality).
- * @param {*} sprite
- * @param {number} scale
- * @returns {HTMLCanvasElement}
  */
-function createSpriteSheetCanvas(sprite, scale = 1) {
+function createSpriteSheetCanvas(sprite: Sprite, scale = 1) {
   const gap = scale;
   const {
     sheetWidth,
@@ -333,10 +328,9 @@ function createSpriteSheetCanvas(sprite, scale = 1) {
     frameWidth,
     gap: layoutGap,
   } = spriteSheetLayout(sprite, scale, gap);
-  const canvas = document.createElement("canvas");
-  canvas.width = sheetWidth;
-  canvas.height = sheetHeight;
+  const canvas = h("canvas", { width: sheetWidth, height: sheetHeight });
   const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Could not create a 2D canvas context");
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, sheetWidth, sheetHeight);
 
@@ -350,10 +344,8 @@ function createSpriteSheetCanvas(sprite, scale = 1) {
 
 /**
  * Convert sprite frames to RGBA Uint8Array.
- * @param {{ width: number; height: number; palette: (number|null)[]; frames: { pixels: number[] }[] }} sprite
- * @returns {Uint8Array[]} One RGBA array per frame
  */
-function spriteToRgbaFrames(sprite) {
+function spriteToRgbaFrames(sprite: Sprite) {
   const w = sprite.width;
   const h = sprite.height;
   const stride = w * h * 4;
@@ -362,7 +354,7 @@ function spriteToRgbaFrames(sprite) {
     for (let i = 0; i < frame.pixels.length; i++) {
       const pixel = frame.pixels[i];
       if (pixel === TRANSPARENT) continue; // the buffer starts out transparent
-      const rgb = sprite.palette[pixel];
+      const rgb = sprite.palette[pixel]!;
       const j = i * 4;
       buf[j] = (rgb >> 16) & 255;
       buf[j + 1] = (rgb >> 8) & 255;
@@ -374,13 +366,14 @@ function spriteToRgbaFrames(sprite) {
 }
 
 class ExportModal extends HTMLElement {
+  declare addEventListener: ComponentEventListener<ExportEvents>;
   #ready = false;
-  #sprite = null;
-  #modal = null;
-  #previewCanvas = null;
-  #formatSelect = null;
-  #filenameInput = null;
-  #btnExport = null;
+  #sprite: Sprite | null = null;
+  #modal: HTMLDialogElement | null = null;
+  #previewCanvas: HTMLCanvasElement | null = null;
+  #formatSelect: HTMLSelectElement | null = null;
+  #filenameInput: HTMLInputElement | null = null;
+  #btnExport: HTMLButtonElement | null = null;
 
   get isOpen() {
     return this.#modal?.open ?? false;
@@ -388,18 +381,16 @@ class ExportModal extends HTMLElement {
 
   connectedCallback() {
     const shadow = this.attachShadow({ mode: "open" });
-    const styles = document.createElement("style");
-    styles.innerHTML = CSS;
-    shadow.appendChild(styles);
+    shadow.appendChild(h("style", { textContent: CSS }));
 
     const closeIcon = closeIconSvg.cloneNode(true);
-    this.#formatSelect = h("select", { id: "format-select" }, null);
-    for (const f of FORMATS) {
-      const opt = document.createElement("option");
-      opt.value = f.id;
-      opt.textContent = f.label;
-      this.#formatSelect.appendChild(opt);
-    }
+    this.#formatSelect = h(
+      "select",
+      { id: "format-select" },
+      FORMATS.map(({ id, label }) =>
+        h("option", { value: id, textContent: label }),
+      ),
+    );
 
     this.#filenameInput = h("input", {
       type: "text",
@@ -445,14 +436,17 @@ class ExportModal extends HTMLElement {
   }
 
   #init() {
-    if (this.#ready) return;
+    if (this.#ready || !this.#formatSelect || !this.#btnExport || !this.#modal)
+      return;
     const closeHandler = () => this.#onClose();
-    this.shadowRoot
-      .querySelector("#close-modal")
-      .addEventListener("click", closeHandler);
-    this.shadowRoot
-      .querySelector("#btnCancel")
-      .addEventListener("click", closeHandler);
+    this.shadowRoot!.querySelector("#close-modal")!.addEventListener(
+      "click",
+      closeHandler,
+    );
+    this.shadowRoot!.querySelector("#btnCancel")!.addEventListener(
+      "click",
+      closeHandler,
+    );
 
     this.#formatSelect.addEventListener("change", () => this.#onFormatChange());
     this.#btnExport.addEventListener("click", () => this.#onExport());
@@ -471,9 +465,10 @@ class ExportModal extends HTMLElement {
   }
 
   #updateFilenameExtension() {
-    const fmt = FORMATS.find((f) => f.id === this.#formatSelect.value);
-    if (!fmt) return;
+    const format = this.#formatSelect?.value;
+    const fmt = FORMATS.find((f) => f.id === format);
     const input = this.#filenameInput;
+    if (!fmt || !input) return;
     let base = input.value.trim() || "sprite";
     const ext = fmt.ext;
     if (base.endsWith(ext)) {
@@ -502,14 +497,14 @@ class ExportModal extends HTMLElement {
     this.#previewCanvas.width = canvas.width;
     this.#previewCanvas.height = canvas.height;
     const ctx = this.#previewCanvas.getContext("2d");
-    ctx.drawImage(canvas, 0, 0);
+    ctx?.drawImage(canvas, 0, 0);
   }
 
   async #onExport() {
     const sprite = this.#sprite;
-    const formatId = this.#formatSelect.value;
+    const formatId = this.#formatSelect?.value;
     const fmt = FORMATS.find((f) => f.id === formatId);
-    if (!sprite || !fmt) return;
+    if (!sprite || !fmt || !this.#filenameInput) return;
 
     let base = this.#filenameInput.value.trim() || "sprite";
     if (!base.endsWith(fmt.ext)) {
@@ -517,7 +512,7 @@ class ExportModal extends HTMLElement {
       base = dot >= 0 ? base.slice(0, dot) + fmt.ext : base + fmt.ext;
     }
 
-    let blob;
+    let blob: Blob | null;
     let approximated = false;
     const filename = base;
 
@@ -529,7 +524,7 @@ class ExportModal extends HTMLElement {
       // } else
       if (formatId === "png") {
         const canvas = createSpriteSheetCanvas(sprite, 1);
-        blob = await new Promise((resolve) =>
+        blob = await new Promise<Blob | null>((resolve) =>
           canvas.toBlob(resolve, "image/png"),
         );
       } else if (formatId === "gif") {
@@ -546,7 +541,11 @@ class ExportModal extends HTMLElement {
       this.dispatchEvent(
         new CustomEvent("growl", {
           bubbles: true,
-          detail: { message: "Export failed: " + (err?.message ?? err) },
+          detail: {
+            message:
+              "Export failed: " +
+              (err instanceof Error ? err.message : String(err)),
+          },
         }),
       );
       return;
@@ -577,7 +576,7 @@ class ExportModal extends HTMLElement {
   //   return JSON.stringify(serialized, null, 2);
   // }
 
-  async #exportGif(sprite) {
+  async #exportGif(sprite: Sprite) {
     const { GIFEncoder } = await import("/vendor/gifenc.js");
     const palette = toGifColorTable(sprite.palette);
     const gif = GIFEncoder();
@@ -599,7 +598,7 @@ class ExportModal extends HTMLElement {
   }
 
   /** For migrated sprites with more colors than a GIF color table can hold. */
-  async #exportQuantizedGif(sprite) {
+  async #exportQuantizedGif(sprite: Sprite) {
     const { GIFEncoder, quantize, applyPalette } =
       await import("/vendor/gifenc.js");
     const w = sprite.width;
@@ -649,7 +648,7 @@ class ExportModal extends HTMLElement {
     return new Blob([bytes], { type: "image/gif" });
   }
 
-  async #exportApng(sprite) {
+  async #exportApng(sprite: Sprite) {
     const UPNG = await import("/vendor/upng-js.js").then((m) => m.default);
     const w = sprite.width;
     const h = sprite.height;
@@ -664,15 +663,15 @@ class ExportModal extends HTMLElement {
     return new Blob([apngBuffer], { type: "image/png" });
   }
 
-  /**
-   * @param {{ width: number; height: number; palette: (number|null)[]; frames: { delay?: number; pixels: number[] }[] } | null} sprite
-   */
-  showModal(sprite) {
+  showModal(sprite: Sprite | null) {
     this.#sprite = sprite ?? null;
     if (!this.#sprite?.frames?.length) {
       return;
     }
     this.#renderPreview();
+    if (!this.#formatSelect || !this.#btnExport || !this.#filenameInput) {
+      throw new Error("Export dialog is not mounted");
+    }
     this.#formatSelect.value = "png";
     this.#btnExport.disabled = false;
     this.#filenameInput.value = "sprite.png";
@@ -681,5 +680,11 @@ class ExportModal extends HTMLElement {
 }
 
 customElements.define("export-modal", ExportModal);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "export-modal": ExportModal;
+  }
+}
 
 export default ExportModal;

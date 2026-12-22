@@ -1,3 +1,5 @@
+import { h, requireElement } from "/src/domUtils.js";
+import type { Sprite } from "/src/spriteTypes.js";
 import { serviceWorkerManager } from "/src/ServiceWorkerManager.js";
 import "/components/UpdateNotification.js";
 import "/components/HistoryList.js";
@@ -25,12 +27,19 @@ const whenLoaded = Promise.all([
 ]);
 
 whenLoaded.then(async () => {
-  let currentSprite = null;
+  let currentSprite: Sprite | null = null;
   let currentFrame = 0;
-  let currentToolButton = null;
 
-  const spriteEditor = document.getElementById("sprite-editor");
-  const spritePreview = document.getElementById("sprite-preview");
+  const spriteEditor = requireElement(
+    document,
+    "sprite-editor",
+    "#sprite-editor",
+  );
+  const spritePreview = requireElement(
+    document,
+    "sprite-animation-preview",
+    "#sprite-preview",
+  );
   spriteEditor.onSetPixel = (frameIndex, pixelIndex, pixel) => {
     DataStore.setPixel(frameIndex, pixelIndex, pixel);
   };
@@ -42,8 +51,8 @@ whenLoaded.then(async () => {
     DataStore.setFrame(frameIndex, frame);
   };
 
-  const spriteWidthInput = document.getElementById("sprite-width");
-  const spriteHeightInput = document.getElementById("sprite-height");
+  const spriteWidthInput = requireElement(document, "input", "#sprite-width");
+  const spriteHeightInput = requireElement(document, "input", "#sprite-height");
 
   function syncSpriteDimensionsFromStore() {
     spriteWidthInput.value = String(DataStore.width);
@@ -58,8 +67,8 @@ whenLoaded.then(async () => {
   }
 
   // init menu bar
-  const confirmationModal = document.querySelector("confirmation-modal");
-  const newButton = document.getElementById("btn-new");
+  const confirmationModal = requireElement(document, "confirmation-modal");
+  const newButton = requireElement(document, "button", "#btn-new");
   newButton.addEventListener("click", async () => {
     if (!DataStore.currentSpriteIsEmpty) {
       if (!(await confirmationModal.confirm("Start a new sprite?"))) return;
@@ -67,8 +76,8 @@ whenLoaded.then(async () => {
     }
     DataStore.newSprite();
   });
-  const exportModal = document.querySelector("export-modal");
-  const saveButton = document.getElementById("btn-save");
+  const exportModal = requireElement(document, "export-modal");
+  const saveButton = requireElement(document, "button", "#btn-save");
   saveButton.addEventListener("click", () => {
     if (!DataStore.currentSpriteIsEmpty) {
       exportModal.showModal(DataStore.currentSprite);
@@ -77,9 +86,7 @@ whenLoaded.then(async () => {
   exportModal.addEventListener("export", (evt) => {
     const { blob, filename, approximated } = evt.detail;
     const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
+    const a = h("a", { href: url, download: filename });
     a.click();
     URL.revokeObjectURL(url);
     growlToast?.show(
@@ -98,8 +105,8 @@ whenLoaded.then(async () => {
   });
 
   // init undo and redo
-  const undoButton = document.getElementById("btn-undo");
-  const redoButton = document.getElementById("btn-redo");
+  const undoButton = requireElement(document, "button", "#btn-undo");
+  const redoButton = requireElement(document, "button", "#btn-redo");
   DataStore.addEventListener("undostatechange", () => {
     undoButton.disabled = !DataStore.canUndo;
     redoButton.disabled = !DataStore.canRedo;
@@ -117,7 +124,8 @@ whenLoaded.then(async () => {
   redoButton.addEventListener("click", performRedo);
 
   /** Typing that has not been applied yet; the browser's own undo handles it. */
-  function hasUnappliedTyping(target) {
+  function hasUnappliedTyping(target: EventTarget | null) {
+    if (!(target instanceof HTMLInputElement)) return false;
     switch (target) {
       case spriteWidthInput:
         return target.value !== String(DataStore.width);
@@ -148,10 +156,10 @@ whenLoaded.then(async () => {
   });
 
   // init controls
-  const pencilButton = document.getElementById("pencil");
-  const eraserButton = document.getElementById("eraser");
-  const paintBucketButton = document.getElementById("paint-bucket");
-  const palettePicker = document.querySelector("palette-picker");
+  const pencilButton = requireElement(document, "button", "#pencil");
+  const eraserButton = requireElement(document, "button", "#eraser");
+  const paintBucketButton = requireElement(document, "button", "#paint-bucket");
+  const palettePicker = requireElement(document, "palette-picker");
   palettePicker.addEventListener("palette-select", (event) => {
     spriteEditor.colorIndex = event.detail.index;
   });
@@ -159,11 +167,12 @@ whenLoaded.then(async () => {
     DataStore.setPaletteColor(event.detail.index, event.detail.rgb);
   });
   function syncPalettePicker() {
+    if (!currentSprite) return;
     palettePicker.palette = currentSprite.palette;
     // The picker resets its selection if this palette has no such slot.
     spriteEditor.colorIndex = palettePicker.selectedIndex;
   }
-  currentToolButton = pencilButton;
+  let currentToolButton = pencilButton;
   pencilButton.addEventListener("click", () => {
     currentToolButton.classList.remove("active");
     spriteEditor.tool = TOOLS.PENCIL;
@@ -182,7 +191,7 @@ whenLoaded.then(async () => {
     paintBucketButton.classList.add("active");
     currentToolButton = paintBucketButton;
   });
-  const marqueeButton = document.getElementById("marquee");
+  const marqueeButton = requireElement(document, "button", "#marquee");
   marqueeButton.addEventListener("click", () => {
     currentToolButton.classList.remove("active");
     spriteEditor.tool = TOOLS.MARQUEE;
@@ -190,7 +199,7 @@ whenLoaded.then(async () => {
     currentToolButton = marqueeButton;
   });
 
-  const frameNav = document.querySelector("frame-nav");
+  const frameNav = requireElement(document, "frame-nav");
   function syncFrameNav() {
     frameNav.dimensions = {
       width: currentSprite?.width ?? 16,
@@ -202,7 +211,11 @@ whenLoaded.then(async () => {
     frameNav.frameTotal = currentSprite?.frameCount ?? 1;
   }
   syncFrameNav();
-  const frameDelayInput = document.getElementById("sprite-frame-delay");
+  const frameDelayInput = requireElement(
+    document,
+    "input",
+    "#sprite-frame-delay",
+  );
   function syncFrameDelayFromStore() {
     const d = DataStore.getFrame(currentFrame)?.delay;
     frameDelayInput.value = String(
@@ -245,7 +258,7 @@ whenLoaded.then(async () => {
     syncFrameDelayFromStore();
   });
   frameNav.addEventListener("frame-remove", () => {
-    if (currentSprite?.frameCount <= 1) {
+    if ((currentSprite?.frameCount ?? 1) <= 1) {
       growlToast?.show("You must have at least one frame");
       return;
     }
@@ -261,10 +274,12 @@ whenLoaded.then(async () => {
     syncFrameDelayFromStore();
   });
 
-  const frameCopyButton = document.getElementById("frame-copy");
-  const growlToast = document.querySelector("growl-toast");
+  const frameCopyButton = requireElement(document, "button", "#frame-copy");
+  const growlToast = requireElement(document, "growl-toast");
   frameCopyButton.addEventListener("click", async () => {
-    const frame = serializeFrame(DataStore.currentSprite, currentFrame);
+    const sprite = DataStore.currentSprite;
+    if (!sprite) return;
+    const frame = serializeFrame(sprite, currentFrame);
     await navigator.clipboard.writeText(JSON.stringify(frame));
     growlToast?.show("Frame copied to clipboard");
   });
@@ -279,7 +294,9 @@ whenLoaded.then(async () => {
       growlToast?.show("Clipboard does not contain a valid frame");
       return;
     }
-    const { width, height, palette } = DataStore;
+    const sprite = DataStore.currentSprite;
+    if (!sprite) return;
+    const { width, height, palette } = sprite;
     if (frame.width !== width || frame.height !== height) {
       growlToast?.show(
         `Cannot paste a ${frame.width}x${frame.height} frame into a ${width}x${height} sprite`,
@@ -298,9 +315,11 @@ whenLoaded.then(async () => {
       );
     }
   }
-  const framePasteButton = document.getElementById("frame-paste");
+  const framePasteButton = requireElement(document, "button", "#frame-paste");
   framePasteButton.addEventListener("click", async () => {
-    const currentFrameIsEmpty = currentSprite.frames[currentFrame].pixels.every(
+    const frame = DataStore.getFrame(currentFrame);
+    if (!frame) return;
+    const currentFrameIsEmpty = frame.pixels.every(
       (pixel) => pixel === TRANSPARENT,
     );
     if (
@@ -314,7 +333,7 @@ whenLoaded.then(async () => {
     await pasteFrame();
   });
 
-  const historyList = document.querySelector("history-list");
+  const historyList = requireElement(document, "history-list");
   historyList.addEventListener("select", (event) => {
     const id = event.detail.id;
     DataStore.loadFromHistory(id);
@@ -331,7 +350,7 @@ whenLoaded.then(async () => {
   // end controls init
 
   // init service worker
-  const updateNotification = document.querySelector("update-notification");
+  const updateNotification = requireElement(document, "update-notification");
 
   window.addEventListener("sw-update-available", (event) => {
     console.log("Service worker update available, showing notification");
@@ -413,7 +432,7 @@ whenLoaded.then(async () => {
     await DataStore.init();
   } catch (error) {
     // Not a toast: any click dismisses those, and the app stays unusable.
-    document.getElementById("load-error").hidden = false;
+    requireElement(document, "p", "#load-error").hidden = false;
     throw error;
   }
   // end data store init

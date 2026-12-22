@@ -20,6 +20,9 @@
 import { h } from "/src/domUtils.js";
 import "/components/SpriteThumbnail.js";
 
+import type { ComponentEventListener } from "/src/domUtils.js";
+import type { Palette, SpriteFrame } from "/src/spriteTypes.js";
+
 const CSS = `
 :host {
   display: flex;
@@ -122,23 +125,26 @@ button img {
 class FrameNav extends HTMLElement {
   #frameIndex = 0;
   #frameTotal = 1;
-  #frames = [];
-  #dimensions = [16, 16];
-  #palette = [null];
-  #filmstripEl = null;
-  #numberEl = null;
-  #totalEl = null;
+  declare addEventListener: ComponentEventListener<{
+    "frame-select": { index: number };
+  }>;
+  #frames: readonly SpriteFrame[] = [];
+  #dimensions: [number, number] = [16, 16];
+  #palette: Palette = [null];
+  #filmstripEl: HTMLDivElement | null = null;
+  #numberEl: HTMLSpanElement | null = null;
+  #totalEl: HTMLSpanElement | null = null;
 
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
   }
 
-  get dimensions() {
+  get dimensions(): [number, number] {
     return this.#dimensions;
   }
 
-  set dimensions({ width, height }) {
+  set dimensions({ width, height }: { width: number; height: number }) {
     this.#dimensions = [width, height];
   }
 
@@ -146,7 +152,7 @@ class FrameNav extends HTMLElement {
     return this.#palette;
   }
 
-  set palette(value) {
+  set palette(value: Palette) {
     this.#palette = value;
   }
 
@@ -154,7 +160,7 @@ class FrameNav extends HTMLElement {
     return this.#frames;
   }
 
-  set frames(value) {
+  set frames(value: readonly SpriteFrame[]) {
     this.#frames = Array.isArray(value) ? value : [];
     this.#renderFilmstrip();
   }
@@ -163,7 +169,7 @@ class FrameNav extends HTMLElement {
     return this.#frameIndex;
   }
 
-  set frameIndex(value) {
+  set frameIndex(value: number) {
     const n = Number(value);
     if (Number.isNaN(n) || this.#frameIndex === n) return;
     this.#frameIndex = Math.max(0, n);
@@ -174,7 +180,7 @@ class FrameNav extends HTMLElement {
     return this.#frameTotal;
   }
 
-  set frameTotal(value) {
+  set frameTotal(value: number) {
     const n = Number(value);
     if (Number.isNaN(n) || this.#frameTotal === n) return;
     this.#frameTotal = Math.max(1, n);
@@ -182,7 +188,7 @@ class FrameNav extends HTMLElement {
   }
 
   connectedCallback() {
-    if (!this.shadowRoot.firstChild) {
+    if (!this.shadowRoot!.firstChild) {
       this.#render();
     }
   }
@@ -222,7 +228,7 @@ class FrameNav extends HTMLElement {
         className: `filmstrip-cell${i === this.#frameIndex ? " selected" : ""}`,
       });
       cell.dataset.index = String(i);
-      const thumb = document.createElement("sprite-thumbnail");
+      const thumb = h("sprite-thumbnail");
       thumb.spriteData = { ...frame, width, height, palette: this.#palette };
       cell.appendChild(thumb);
       cell.addEventListener("click", () => {
@@ -238,8 +244,7 @@ class FrameNav extends HTMLElement {
   }
 
   #render() {
-    const style = document.createElement("style");
-    style.textContent = CSS;
+    const style = h("style", { textContent: CSS });
 
     this.#filmstripEl = h("div", { className: "filmstrip-inner" }, []);
     const filmstripOuter = h("div", { className: "filmstrip" }, [
@@ -247,12 +252,12 @@ class FrameNav extends HTMLElement {
     ]);
     this.#renderFilmstrip();
 
-    this.#numberEl = document.createElement("span");
+    this.#numberEl = h("span");
     this.#numberEl.textContent = String(this.#frameIndex + 1);
 
     const slash = document.createTextNode(" / ");
 
-    this.#totalEl = document.createElement("span");
+    this.#totalEl = h("span");
     this.#totalEl.textContent = String(this.#frameTotal);
 
     const prevBtn = h("button", { type: "button", title: "Previous Frame" }, [
@@ -293,10 +298,16 @@ class FrameNav extends HTMLElement {
       removeBtn,
     ]);
 
-    this.shadowRoot.replaceChildren(style, filmstripOuter, controls);
+    this.shadowRoot!.replaceChildren(style, filmstripOuter, controls);
   }
 }
 
 customElements.define("frame-nav", FrameNav);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "frame-nav": FrameNav;
+  }
+}
 
 export default FrameNav;

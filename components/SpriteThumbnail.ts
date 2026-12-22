@@ -5,8 +5,13 @@
 
 import { createFrameCanvas } from "/src/frameCanvas.js";
 
+import type { Sprite, SpriteFrame } from "/src/spriteTypes.js";
+
+type ThumbnailData = Pick<Sprite, "width" | "height" | "palette"> &
+  Pick<SpriteFrame, "pixels">;
+
 class SpriteThumbnail extends HTMLElement {
-  #spriteData = null;
+  #spriteData: ThumbnailData | null = null;
 
   constructor() {
     super();
@@ -17,8 +22,7 @@ class SpriteThumbnail extends HTMLElement {
     this.render();
   }
 
-  /** @param {{ width: number; height: number; palette: (number|null)[]; pixels: number[] } | null} data */
-  set spriteData(data) {
+  set spriteData(data: ThumbnailData | null) {
     this.#spriteData = data;
     this.render();
   }
@@ -29,7 +33,7 @@ class SpriteThumbnail extends HTMLElement {
 
   render() {
     if (!this.#spriteData) {
-      this.shadowRoot.innerHTML = `
+      this.shadowRoot!.innerHTML = `
         <style>
           :host {
             display: flex;
@@ -54,7 +58,7 @@ class SpriteThumbnail extends HTMLElement {
 
     const { width, height, pixels } = this.#spriteData;
 
-    this.shadowRoot.innerHTML = `
+    this.shadowRoot!.innerHTML = `
       <style>
         :host {
           display: flex;
@@ -84,12 +88,18 @@ class SpriteThumbnail extends HTMLElement {
       </style>
       <div class="container"></div>
     `;
-    this.shadowRoot
-      .querySelector(".container")
-      .appendChild(createFrameCanvas(this.#spriteData, pixels));
+    this.shadowRoot!.querySelector(".container")!.appendChild(
+      createFrameCanvas(this.#spriteData, pixels),
+    );
   }
 }
 
 customElements.define("sprite-thumbnail", SpriteThumbnail);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "sprite-thumbnail": SpriteThumbnail;
+  }
+}
 
 export default SpriteThumbnail;

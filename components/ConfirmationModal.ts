@@ -205,10 +205,10 @@ const CSS = `
 `;
 
 class ConfirmationModal extends HTMLElement {
-  #modal = null;
-  #messageEl = null;
+  #modal: HTMLDialogElement | null = null;
+  #messageEl: HTMLParagraphElement | null = null;
   /** Answers the pending confirm(), if any. */
-  #resolve = null;
+  #resolve: ((confirmed: boolean) => void) | null = null;
 
   constructor() {
     super();
@@ -220,9 +220,7 @@ class ConfirmationModal extends HTMLElement {
 
   connectedCallback() {
     const shadow = this.attachShadow({ mode: "open" });
-    const styles = document.createElement("style");
-    styles.innerHTML = CSS;
-    shadow.appendChild(styles);
+    shadow.appendChild(h("style", { textContent: CSS }));
 
     const closeIcon = closeIconSvg.cloneNode(true);
 
@@ -243,38 +241,38 @@ class ConfirmationModal extends HTMLElement {
 
     for (const id of ["close-modal", "btnCancel"]) {
       shadow
-        .getElementById(id)
+        .getElementById(id)!
         .addEventListener("click", () => this.#close(""));
     }
-    shadow.querySelector("form").addEventListener("submit", (event) => {
+    shadow.querySelector("form")!.addEventListener("submit", (event) => {
       event.preventDefault();
       this.#close("OK");
     });
     // Covers Escape. This event is queued, so it may be left over from an
     // earlier dialog; ignore it if another one is open.
     this.#modal.addEventListener("close", () => {
-      if (!this.#modal.open) this.#settle();
+      if (!this.#modal?.open) this.#settle();
     });
   }
 
   /** Answers right away instead of waiting for the "close" event. */
-  #close(returnValue) {
-    this.#modal.close(returnValue);
+  #close(returnValue: string) {
+    this.#modal?.close(returnValue);
     this.#settle();
   }
 
   #settle() {
-    this.#resolve?.(this.#modal.returnValue === "OK");
+    this.#resolve?.(this.#modal?.returnValue === "OK");
     this.#resolve = null;
   }
 
   /**
    * Ask the user to confirm. Every way of dismissing the dialog other than OK
    * resolves to false.
-   * @param {string} message
-   * @returns {Promise<boolean>}
    */
-  confirm(message) {
+  confirm(message: string): Promise<boolean> {
+    if (!this.#modal || !this.#messageEl)
+      throw new Error("Confirmation dialog is not mounted");
     if (this.#modal.open) {
       throw new Error("A confirmation is already open");
     }
@@ -291,5 +289,11 @@ class ConfirmationModal extends HTMLElement {
 }
 
 customElements.define("confirmation-modal", ConfirmationModal);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "confirmation-modal": ConfirmationModal;
+  }
+}
 
 export default ConfirmationModal;

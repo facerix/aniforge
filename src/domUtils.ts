@@ -1,29 +1,44 @@
 /**
  * Function for consisely creating a chunk of HTML nodes
- * @param {string} tagName
- * @param {Object | Map} attrs
- * @param {HTMLElement[]} children
- * @returns HTMLElement
  */
-export const h = (tagName, attrs, children) => {
+export function h<K extends keyof HTMLElementTagNameMap>(
+  tagName: K,
+  attrs?: Partial<HTMLElementTagNameMap[K]> & Record<string, unknown>,
+  children?: readonly Node[] | null,
+): HTMLElementTagNameMap[K] {
   const el = document.createElement(tagName);
   if (attrs) {
-    for (const [key, value] of Object.entries(attrs)) {
-      el[key] = value;
-    }
+    Object.assign(el, attrs);
   }
   children?.forEach((child) => el.appendChild(child));
   return el;
-};
+}
+
+export function requireElement<K extends keyof HTMLElementTagNameMap>(
+  root: ParentNode,
+  tag: K,
+  selector: string = tag,
+): HTMLElementTagNameMap[K] {
+  const element = root.querySelector(selector);
+  if (!element || element.localName !== tag) {
+    throw new Error(`Expected <${tag}> at ${selector}`);
+  }
+  return element as HTMLElementTagNameMap[K];
+}
+
+export type ComponentEventListener<Events> = {
+  <K extends keyof Events & string>(
+    type: K,
+    listener: (event: CustomEvent<Events[K]>) => void,
+    options?: AddEventListenerOptions | boolean,
+  ): void;
+} & HTMLElement["addEventListener"];
 
 /**
  * Useful little template literal tagging function to make template strings behave more like JSX
  * taken almost verbatim from https://blog.jim-nielsen.com/2019/jsx-like-syntax-for-tagged-template-literals/
- * @param {string[]} strings
- * @param {string[]} values
- * @returns string
  */
-export function jsx(strings, ...values) {
+export function jsx(strings: readonly string[], ...values: unknown[]) {
   let out = "";
   strings.forEach((string, i) => {
     const value = values[i];
@@ -43,11 +58,11 @@ export function jsx(strings, ...values) {
 
 /**
  * Utility function to wrap an array of things in an HTML list
- * @param {Array(string|object)} arrayOfThings the things to put in the list
- * @param {Boolean} isOrdered should output be an ordered or unordered list
- * @returns string of raw HTML
  */
-export const listify = (arrayOfThings, isOrdered) => {
+export const listify = (
+  arrayOfThings: readonly unknown[],
+  isOrdered: boolean,
+) => {
   return [
     isOrdered ? "<ol>" : "<ul>",
     ...arrayOfThings.map((i) => `<li>${i}</li>`),
@@ -55,13 +70,18 @@ export const listify = (arrayOfThings, isOrdered) => {
   ].join("\n");
 };
 
-export const pluralize = (quantity, thing) => {
+export const pluralize = (quantity: number, thing: string) => {
   return jsx`
 		${quantity} ${thing}${quantity !== 1 && "s"}
 	`;
 };
 
-export const CreateSvg = (body, width, height, classNames = "") => {
+export const CreateSvg = (
+  body: string,
+  width: string,
+  height: string,
+  classNames = "",
+) => {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("width", width);
   svg.setAttribute("height", height);
@@ -71,10 +91,10 @@ export const CreateSvg = (body, width, height, classNames = "") => {
   return svg;
 };
 
-export const htmlToMarkdown = (html) => {
+export const htmlToMarkdown = (html: Node) => {
   let out = "";
   html.childNodes.forEach((nd) => {
-    if (nd.nodeType === Node.ELEMENT_NODE) {
+    if (nd instanceof Element) {
       switch (nd.tagName) {
         case "P":
           out += `\n${htmlToMarkdown(nd)}\n`;
@@ -90,14 +110,16 @@ export const htmlToMarkdown = (html) => {
           break;
       }
     } else if (nd.nodeType == Node.TEXT_NODE) {
-      out += nd.textContent;
+      out += nd.textContent ?? "";
     }
   });
 
   return out;
 };
 
-export const queryParams = (paramsObject) => {
+export const queryParams = (
+  paramsObject: Record<string, string | number | boolean>,
+) => {
   return (
     "?" +
     Object.keys(paramsObject)
@@ -111,7 +133,6 @@ export const queryParams = (paramsObject) => {
 
 /**
  * Centralized function to determine if the app is running in development mode
- * @returns {boolean} true if in development mode, false otherwise
  */
 export const isDevelopmentMode = () => {
   try {

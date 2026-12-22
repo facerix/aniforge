@@ -64,7 +64,7 @@ el.dataset.id = "456";
 
 - `/components/` directory
 - Shadow DOM, `<style>` tag, kebab-case tags
-- Register with `customElements.define()`
+- Register with `customElements.define()` and augment `HTMLElementTagNameMap` beside the registration.
 
 ## Important Files
 
@@ -72,12 +72,12 @@ el.dataset.id = "456";
 | ----------------------------- | ----------------------------------- |
 | `src/DataStore.ts`            | Central data store (localStorage)   |
 | `src/UndoStack.ts`            | Undo and redo states                |
-| `src/domUtils.js`             | `h()` helper, `isDevelopmentMode()` |
+| `src/domUtils.ts`             | `h()` helper, `isDevelopmentMode()` |
 | `src/palette.ts`              | Default palette, color lookup       |
-| `src/frameCanvas.js`          | Draws a frame as one scaled bitmap  |
+| `src/frameCanvas.ts`          | Draws a frame as one scaled bitmap  |
 | `src/spriteCodec.ts`          | Stored sprite format, v1 migration  |
-| `components/PalettePicker.js` | Palette swatches, slot editing      |
-| `src/ServiceWorkerManager.js` | Service worker lifecycle            |
+| `components/PalettePicker.ts` | Palette swatches, slot editing      |
+| `src/ServiceWorkerManager.ts` | Service worker lifecycle            |
 | `src/uuid.ts`                 | UUID generation                     |
 | `sw-core.js`                  | Shared service worker logic         |
 | `sw.js`                       | Production service worker           |
@@ -89,7 +89,7 @@ el.dataset.id = "456";
 
 **Adding a module:** Add it to `getCoreResources()` in `sw-core.js`. `pnpm test` fails if it is missing.
 
-**Service Worker:** Automatically detects dev mode via `isDevelopmentMode()` in `domUtils.js`.
+**Service Worker:** Automatically detects dev mode via `isDevelopmentMode()` in `domUtils.ts`.
 
 ## Things to Avoid
 
