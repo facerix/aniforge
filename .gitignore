@@ -1,5 +1,6 @@
 .DS_Store
 node_modules
+/.pnpm-store/
 package-lock.json
 .plans/*
 .cursor/*

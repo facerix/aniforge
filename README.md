@@ -12,13 +12,15 @@ Progressive Web App (PWA) for working with animated images and sprite sheets. Bu
 
 ## Development
 
+Use Node 24 and pnpm. Run `pnpm install` from the project root.
+
 ### Commands
 
-- **Start server**: `npm start` (live-server at http://localhost:8080)
-- **Test**: `npm test` (Node 24 built-in runner, `tests/*.test.mjs`)
-- **Lint**: `npm run lint`
-- **Format**: `npm run format`
-- **Auto-fix linting**: `npm run lint:fix`
+- **Start server**: `pnpm start` (live-server at http://localhost:8080)
+- **Test**: `pnpm test` (Node 24 built-in runner, `tests/*.test.mjs`)
+- **Lint**: `pnpm lint`
+- **Format**: `pnpm format`
+- **Auto-fix linting**: `pnpm lint:fix`
 
 ### Service Worker
 
@@ -91,7 +93,7 @@ Snapshots share unchanged frames and palettes with the sprite, so those are neve
 │   ├── spriteCodec.js     # Stored sprite format and v1 migration
 │   ├── UndoStack.js       # Undo and redo states
 │   └── uuid.js            # UUID generation
-├── tests/                 # Unit tests (npm test)
+├── tests/                 # Unit tests (pnpm test)
 ├── images/                # SVG/PNG assets
 └── icons/                 # PWA icons
 ```
