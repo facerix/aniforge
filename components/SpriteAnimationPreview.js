@@ -4,7 +4,7 @@
 
 import { h } from "/src/domUtils.js";
 import { frameDelayOrDefault } from "/src/frameTiming.js";
-import { rgbToHex } from "/src/utils.js";
+import { drawFrame } from "/src/frameCanvas.js";
 
 const CSS = `
 :host {
@@ -86,7 +86,7 @@ class SpriteAnimationPreview extends HTMLElement {
   #canvasWrap = null;
   /** Max preview box side (px); sprite is letterboxed inside. */
   static #PREVIEW_MAX = 100;
-  /** @type {{ width: number; height: number; frameCount: number; frames: { delay?: number; pixels: (number|null)[] }[] } | null} */
+  /** @type {{ width: number; height: number; frameCount: number; palette: (number|null)[]; frames: { delay?: number; pixels: number[] }[] } | null} */
   #sprite = null;
 
   constructor() {
@@ -351,22 +351,7 @@ class SpriteAnimationPreview extends HTMLElement {
     const cw = this.#canvas.clientWidth;
     const ch = this.#canvas.clientHeight;
     this.#ctx.clearRect(0, 0, cw, ch);
-    const previewPixelWidth = cw / sprite.width;
-    const previewPixelHeight = ch / sprite.height;
-
-    for (let i = 0; i < previewFrame.pixels.length; i++) {
-      const pixel = previewFrame.pixels[i];
-      if (pixel === null) continue;
-      const pixelX = i % sprite.width;
-      const pixelY = Math.floor(i / sprite.width);
-      this.#ctx.fillStyle = rgbToHex(pixel);
-      this.#ctx.fillRect(
-        pixelX * previewPixelWidth,
-        pixelY * previewPixelHeight,
-        previewPixelWidth,
-        previewPixelHeight,
-      );
-    }
+    drawFrame(this.#ctx, sprite, previewFrame.pixels, cw, ch);
   }
 }
 

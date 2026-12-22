@@ -61,25 +61,21 @@ whenLoaded.then(async () => {
   const clearCacheStatus = document.getElementById("clearCacheStatus");
 
   const confirmationModal = document.querySelector("confirmation-modal");
-  btnClearCache.addEventListener("click", () => {
-    confirmationModal.addEventListener(
-      "confirm",
-      async () => {
-        btnClearCache.disabled = true;
-        clearCacheStatus.innerText = "Clearing caches...";
-
-        try {
-          await serviceWorkerManager.clearAllCaches();
-        } catch (error) {
-          console.error("Failed to clear caches:", error);
-          clearCacheStatus.innerText = "Failed to clear caches";
-          btnClearCache.disabled = false;
-        }
-      },
-      { once: true },
-    );
-    confirmationModal.showModal(
+  btnClearCache.addEventListener("click", async () => {
+    const confirmed = await confirmationModal.confirm(
       "This will clear all cached data and reload the page. Continue?",
     );
+    if (!confirmed) return;
+
+    btnClearCache.disabled = true;
+    clearCacheStatus.innerText = "Clearing caches...";
+
+    try {
+      await serviceWorkerManager.clearAllCaches();
+    } catch (error) {
+      console.error("Failed to clear caches:", error);
+      clearCacheStatus.innerText = "Failed to clear caches";
+      btnClearCache.disabled = false;
+    }
   });
 });

@@ -6,9 +6,12 @@ import "/components/ConfirmationModal.js";
 import "/components/ExportModal.js";
 import "/components/GrowlToast.js";
 import "/components/FrameNav.js";
+import "/components/PalettePicker.js";
 import { SpriteEditorTools as TOOLS } from "/components/SpriteEditor.js";
 import DataStore from "/src/DataStore.js";
 import { DEFAULT_FRAME_DELAY_MS } from "/src/frameTiming.js";
+import { remapPixels, TRANSPARENT } from "/src/palette.js";
+import { deserializeFrame, serializeFrame } from "/src/spriteCodec.js";
 
 const whenLoaded = Promise.all([
   customElements.whenDefined("update-notification"),
@@ -16,6 +19,7 @@ const whenLoaded = Promise.all([
   customElements.whenDefined("sprite-animation-preview"),
   customElements.whenDefined("sprite-editor"),
   customElements.whenDefined("frame-nav"),
+  customElements.whenDefined("palette-picker"),
   customElements.whenDefined("confirmation-modal"),
   customElements.whenDefined("export-modal"),
 ]);
@@ -30,6 +34,9 @@ whenLoaded.then(async () => {
   spriteEditor.onSetPixel = (frameIndex, pixelIndex, pixel) => {
     DataStore.setPixel(frameIndex, pixelIndex, pixel);
   };
+  spriteEditor.onStrokeEnd = () => DataStore.flush();
+  // Closing or reloading mid-stroke must not lose it.
+  window.addEventListener("pagehide", () => DataStore.flush());
   spriteEditor.onSetFrame = (frameIndex, frame) => {
     DataStore.setFrame(frameIndex, frame);
   };
@@ -52,18 +59,10 @@ whenLoaded.then(async () => {
   // init menu bar
   const confirmationModal = document.querySelector("confirmation-modal");
   const newButton = document.getElementById("btn-new");
-  newButton.addEventListener("click", () => {
+  newButton.addEventListener("click", async () => {
     if (!DataStore.currentSpriteIsEmpty) {
-      confirmationModal.addEventListener(
-        "confirm",
-        () => {
-          DataStore.saveToHistory();
-          DataStore.newSprite();
-        },
-        { once: true },
-      );
-      confirmationModal.showModal("Start a new sprite?");
-      return;
+      if (!(await confirmationModal.confirm("Start a new sprite?"))) return;
+      DataStore.saveToHistory();
     }
     DataStore.newSprite();
   });
@@ -75,14 +74,16 @@ whenLoaded.then(async () => {
     }
   });
   exportModal.addEventListener("export", (evt) => {
-    const { blob, filename } = evt.detail;
+    const { blob, filename, approximated } = evt.detail;
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
-    growlToast?.show(`Exported ${filename}`);
+    growlToast?.show(
+      `Exported ${filename}${approximated ? " (colors approximated)" : ""}`,
+    );
   });
   exportModal.addEventListener("growl", (evt) => {
     growlToast?.show(evt.detail?.message ?? "Error");
@@ -97,12 +98,20 @@ whenLoaded.then(async () => {
 
   // init controls
   const pencilButton = document.getElementById("pencil");
-  const colorPicker = document.getElementById("color-picker");
   const eraserButton = document.getElementById("eraser");
   const paintBucketButton = document.getElementById("paint-bucket");
-  colorPicker.addEventListener("change", (event) => {
-    spriteEditor.color = event.target.value;
+  const palettePicker = document.querySelector("palette-picker");
+  palettePicker.addEventListener("palette-select", (event) => {
+    spriteEditor.colorIndex = event.detail.index;
   });
+  palettePicker.addEventListener("palette-color-change", (event) => {
+    DataStore.setPaletteColor(event.detail.index, event.detail.rgb);
+  });
+  function syncPalettePicker() {
+    palettePicker.palette = currentSprite.palette;
+    // The picker resets its selection if this palette has no such slot.
+    spriteEditor.colorIndex = palettePicker.selectedIndex;
+  }
   currentToolButton = pencilButton;
   pencilButton.addEventListener("click", () => {
     currentToolButton.classList.remove("active");
@@ -136,6 +145,7 @@ whenLoaded.then(async () => {
       width: currentSprite?.width ?? 16,
       height: currentSprite?.height ?? 16,
     };
+    frameNav.palette = currentSprite?.palette ?? [null];
     frameNav.frames = currentSprite?.frames ?? [];
     frameNav.frameIndex = currentFrame;
     frameNav.frameTotal = currentSprite?.frameCount ?? 1;
@@ -202,34 +212,55 @@ whenLoaded.then(async () => {
 
   const frameCopyButton = document.getElementById("frame-copy");
   const growlToast = document.querySelector("growl-toast");
-  frameCopyButton.addEventListener("click", () => {
-    const clipboardData = { ...DataStore.getFrame(currentFrame) };
-    navigator.clipboard.writeText(JSON.stringify(clipboardData));
+  frameCopyButton.addEventListener("click", async () => {
+    const frame = serializeFrame(DataStore.currentSprite, currentFrame);
+    await navigator.clipboard.writeText(JSON.stringify(frame));
     growlToast?.show("Frame copied to clipboard");
   });
-  const framePasteButton = document.getElementById("frame-paste");
-  framePasteButton.addEventListener("click", async () => {
-    const currentFrameIsEmpty = currentSprite.frames[currentFrame].pixels.every(
-      (pixel) => pixel === null,
-    );
-    if (!currentFrameIsEmpty) {
-      confirmationModal.addEventListener(
-        "confirm",
-        async () => {
-          const clipboardData = await navigator.clipboard.readText();
-          const frameToPaste = JSON.parse(clipboardData);
-          DataStore.setFrame(currentFrame, { ...frameToPaste });
-        },
-        { once: true },
-      );
-      confirmationModal.showModal(
-        "Overwrite current frame with clipboard data?",
+
+  async function pasteFrame() {
+    const clipboardData = await navigator.clipboard.readText();
+    let frame;
+    try {
+      frame = deserializeFrame(JSON.parse(clipboardData));
+    } catch (error) {
+      console.warn("Cannot paste clipboard data as a frame.", error);
+      growlToast?.show("Clipboard does not contain a valid frame");
+      return;
+    }
+    const { width, height, palette } = DataStore;
+    if (frame.width !== width || frame.height !== height) {
+      growlToast?.show(
+        `Cannot paste a ${frame.width}x${frame.height} frame into a ${width}x${height} sprite`,
       );
       return;
     }
-    const clipboardData = await navigator.clipboard.readText();
-    const frameToPaste = JSON.parse(clipboardData);
-    DataStore.setFrame(currentFrame, { ...frameToPaste });
+    const { pixels, approximated } = remapPixels(
+      frame.pixels,
+      frame.palette,
+      palette,
+    );
+    DataStore.setFrame(currentFrame, { delay: frame.delay, pixels });
+    if (approximated > 0) {
+      growlToast?.show(
+        `${approximated} ${approximated === 1 ? "color" : "colors"} approximated to fit this palette`,
+      );
+    }
+  }
+  const framePasteButton = document.getElementById("frame-paste");
+  framePasteButton.addEventListener("click", async () => {
+    const currentFrameIsEmpty = currentSprite.frames[currentFrame].pixels.every(
+      (pixel) => pixel === TRANSPARENT,
+    );
+    if (
+      !currentFrameIsEmpty &&
+      !(await confirmationModal.confirm(
+        "Overwrite current frame with clipboard data?",
+      ))
+    ) {
+      return;
+    }
+    await pasteFrame();
   });
 
   const historyList = document.querySelector("history-list");
@@ -260,8 +291,6 @@ whenLoaded.then(async () => {
   // end service worker init
 
   // init data store
-  DataStore.init();
-
   DataStore.addEventListener("change", async (evt) => {
     switch (evt.detail.changeType) {
       case "init":
@@ -272,6 +301,7 @@ whenLoaded.then(async () => {
         // populate history list
         historyList.items = evt.detail.spriteHistory ?? [];
         syncFrameNav();
+        syncPalettePicker();
         syncFrameDelayFromStore();
         syncSpriteDimensionsFromStore();
         spriteEditor.frameIndex = currentFrame;
@@ -290,6 +320,7 @@ whenLoaded.then(async () => {
           const frameCount = currentSprite?.frameCount ?? 1;
           currentFrame = Math.min(Math.max(currentFrame, 0), frameCount - 1);
           syncFrameNav();
+          syncPalettePicker();
           syncFrameDelayFromStore();
           syncSpriteDimensionsFromStore();
           spriteEditor.frameIndex = currentFrame;
@@ -307,6 +338,7 @@ whenLoaded.then(async () => {
           const frameCount = currentSprite?.frameCount ?? 1;
           currentFrame = Math.min(Math.max(currentFrame, 0), frameCount - 1);
           syncFrameNav();
+          syncPalettePicker();
           syncFrameDelayFromStore();
           syncSpriteDimensionsFromStore();
           spriteEditor.frameIndex = currentFrame;
@@ -323,5 +355,13 @@ whenLoaded.then(async () => {
         break;
     }
   });
+
+  try {
+    await DataStore.init();
+  } catch (error) {
+    // Not a toast: any click dismisses those, and the app stays unusable.
+    document.getElementById("load-error").hidden = false;
+    throw error;
+  }
   // end data store init
 });

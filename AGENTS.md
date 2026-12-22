@@ -18,6 +18,21 @@ const items = DataStore.items;
 DataStore.updateItem(item);
 ```
 
+`DataStore.setPixel()` does not save; call `DataStore.flush()` after the last one. Every other change saves immediately.
+
+### Indexed Color
+
+```javascript
+import { colorHex, TRANSPARENT } from "/src/palette.js";
+
+// A pixel is an index into sprite.palette, never a color. 0 is transparent.
+if (pixel !== TRANSPARENT) ctx.fillStyle = colorHex(sprite.palette, pixel);
+
+DataStore.setPaletteColor(index, 0xff0000); // recolors every pixel using the slot
+```
+
+Stored format: see "Data Format" in [README.md](README.md). Never write the v1 localStorage keys.
+
 ### DOM Creation
 
 ```javascript
@@ -42,6 +57,10 @@ el.dataset.id = "456";
 | ----------------------------- | ----------------------------------- |
 | `src/DataStore.js`            | Central data store (localStorage)   |
 | `src/domUtils.js`             | `h()` helper, `isDevelopmentMode()` |
+| `src/palette.js`              | Default palette, color lookup       |
+| `src/frameCanvas.js`          | Draws a frame as one scaled bitmap  |
+| `src/spriteCodec.js`          | Stored sprite format, v1 migration  |
+| `components/PalettePicker.js` | Palette swatches, slot editing      |
 | `src/ServiceWorkerManager.js` | Service worker lifecycle            |
 | `src/uuid.js`                 | UUID generation                     |
 | `sw-core.js`                  | Shared service worker logic         |
@@ -51,6 +70,8 @@ el.dataset.id = "456";
 ## Common Tasks
 
 **Adding an item:** Create object → `DataStore.addItem()` → listen for "change" to re-render.
+
+**Adding a module:** Add it to `getCoreResources()` in `sw-core.js`; `npm test` fails if it is missing.
 
 **Service Worker:** Automatically detects dev mode via `isDevelopmentMode()` in `domUtils.js`.
 
@@ -63,10 +84,12 @@ el.dataset.id = "456";
 
 ## Testing
 
+Run `npm test` for `src/` logic (`tests/*.test.mjs`).
+
 Use @Browser at `http://localhost:8080` (assume server is already running). Verify UI, interactions, console, service worker.
 
 ## Checklist
 
 **Before:** Offline support? DataStore? Using `h()`?
 
-**After:** `npm run format` → `npm run lint` → fix lint → test in browser
+**After:** `npm run format` → `npm run lint` → fix lint → `npm test` → test in browser

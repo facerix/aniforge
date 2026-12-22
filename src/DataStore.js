@@ -1,91 +1,71 @@
 // singleton class to manage the user's data
 
 import { v4WithTimestamp } from "./uuid.js";
-import { rgbToHex, hexToRgb } from "./utils.js";
 import {
   clampStoredFrameDelayMs,
   DEFAULT_FRAME_DELAY_MS,
   migrateSpriteTiming,
 } from "./frameTiming.js";
-
-function serializeSprite(sprite) {
-  if (!sprite) return null;
-  const { fps, ...rest } = sprite;
-  return {
-    ...rest,
-    frames: sprite.frames.map((frame) => ({
-      delay: clampStoredFrameDelayMs(frame.delay ?? DEFAULT_FRAME_DELAY_MS),
-      pixels: frame.pixels.map((pixel) =>
-        pixel === null ? 0 : rgbToHex(pixel),
-      ),
-    })),
-  };
-}
-
-function deserializeSprite(sprite) {
-  if (!sprite) return null;
-  return {
-    ...sprite,
-    frames: sprite.frames.map((frame) => ({
-      delay: frame.delay,
-      pixels: (frame.pixels ?? []).map((pixel) =>
-        pixel === 0 ? null : hexToRgb(pixel),
-      ),
-    })),
-  };
-}
-
-/* Pixel data structure:
-number | null
-- null = transparent/off pixel
-- number = packed RGB color value (0x000000 to 0xFFFFFF)
-*/
+import {
+  assertColorSlot,
+  assertPixel,
+  DEFAULT_PALETTE,
+  TRANSPARENT,
+} from "./palette.js";
+import { deserializeSprite, serializeSprite } from "./spriteCodec.js";
 
 /* SpriteFrame data structure:
 {
   delay: number; // ms; how long this frame is shown in preview/export
-  pixels: pixel[]; // array of pixels, width*height in length
+  pixels: number[]; // width*height palette indexes; 0 = transparent
 }
 */
 
 /* Sprite data structure:
 {
+  id: string;
   width: number;
   height: number;
   frameCount: number;
-  frames: SpriteFrame[]; // delay = display duration in ms
+  palette: [null, ...number[]]; // packed RGB; length never changes
+  frames: SpriteFrame[];
 }
 */
 
-/* LocalStorage will retain:
-currentSprite: Sprite;
-spriteHistory: Sprite[];
+/* LocalStorage will retain (format in spriteCodec.js):
+currentSprite.v2: Sprite;
+spriteHistory.v2: Sprite[];
+
+The v1 keys are only read, for migration. Never write or delete them: a stale
+tab may still be using them, and they are the backup.
 */
 
-const STORAGE_KEY_CURRENT = "currentSprite";
-const STORAGE_KEY_HISTORY = "spriteHistory";
+const STORAGE_KEY_CURRENT = "currentSprite.v2";
+const STORAGE_KEY_HISTORY = "spriteHistory.v2";
+const STORAGE_KEY_CURRENT_V1 = "currentSprite";
+const STORAGE_KEY_HISTORY_V1 = "spriteHistory";
 
 const SPRITE_DIM_MIN = 1;
 const SPRITE_DIM_MAX = 256;
 
 /**
- * Copy pixels from one rectangle into another (top-left aligned); new cells default to null.
+ * Copy pixels from one rectangle into another (top-left aligned); new cells are transparent.
  * @param {number} oldW
  * @param {number} oldH
  * @param {number} newW
  * @param {number} newH
- * @param {(number|null)[]} pixels
- * @returns {(number|null)[]}
+ * @param {number[]} pixels
+ * @returns {number[]}
  */
 function resizePixelGrid(oldW, oldH, newW, newH, pixels) {
-  const next = new Array(newW * newH).fill(null);
+  const next = new Array(newW * newH).fill(TRANSPARENT);
   const copyW = Math.min(oldW, newW);
   const copyH = Math.min(oldH, newH);
   for (let y = 0; y < copyH; y++) {
     for (let x = 0; x < copyW; x++) {
       const from = x + y * oldW;
       const to = x + y * newW;
-      next[to] = pixels[from] ?? null;
+      next[to] = pixels[from];
     }
   }
   return next;
@@ -100,7 +80,7 @@ function clampSpriteDimension(n) {
 }
 
 function createDefaultSprite(width = 16, height = 16, frameCount = 1) {
-  const pixels = new Array(width * height).fill(null);
+  const pixels = new Array(width * height).fill(TRANSPARENT);
 
   const frames = [];
   for (let i = 0; i < frameCount; i++) {
@@ -115,14 +95,43 @@ function createDefaultSprite(width = 16, height = 16, frameCount = 1) {
     width,
     height,
     frameCount,
+    palette: [...DEFAULT_PALETTE],
     frames,
   };
+}
+
+/** Stored value from the v2 key, else the v1 key, else undefined. */
+function readStored(key, v1Key) {
+  const { localStorage } = window;
+  const json = localStorage.getItem(key) ?? localStorage.getItem(v1Key);
+  return json === null ? undefined : JSON.parse(json);
+}
+
+function isStored(key) {
+  return window.localStorage.getItem(key) !== null;
+}
+
+function parseSprite(data) {
+  const sprite = deserializeSprite(data);
+  sprite.id ||= v4WithTimestamp();
+  return sprite;
+}
+
+function parseHistory(data) {
+  if (!Array.isArray(data)) {
+    throw new TypeError("Sprite history must be a list");
+  }
+  return data.map(parseSprite);
 }
 
 let instance;
 class DataStore extends EventTarget {
   #currentSprite = null;
   #spriteHistory = [];
+  /** False until init() succeeds, so unreadable data is never overwritten. */
+  #ready = false;
+  /** True while setPixel changes are not yet in localStorage. */
+  #unsavedPixels = false;
 
   constructor() {
     if (instance) {
@@ -133,96 +142,69 @@ class DataStore extends EventTarget {
     instance = this;
   }
 
-  #loadSpriteFromJson(json) {
-    try {
-      const sprite = JSON.parse(json);
-      if (!sprite || typeof sprite !== "object") {
-        console.warn("[DataStore] Invalid sprite JSON, returning null.");
-        return null;
-      }
-      if (!sprite.id) {
-        sprite.id = v4WithTimestamp();
-      }
-      const loaded = deserializeSprite(sprite);
-      if (loaded) {
-        migrateSpriteTiming(loaded);
-      }
-      return loaded;
-    } catch (error) {
-      console.warn("[DataStore] Failed to parse sprite JSON.", error);
-      return null;
-    }
-  }
-
-  #loadHistoryFromJson(json) {
-    try {
-      const history = JSON.parse(json);
-      if (!Array.isArray(history)) {
-        console.warn(
-          "[DataStore] Expected array for history, falling back to empty list.",
-        );
-        return [];
-      }
-      return history.map((sprite) => {
-        if (!sprite.id) {
-          sprite.id = v4WithTimestamp();
-        }
-        const loaded = deserializeSprite(sprite);
-        migrateSpriteTiming(loaded);
-        return loaded;
-      });
-    } catch (error) {
-      console.warn(
-        "[DataStore] Failed to parse history JSON, resetting.",
-        error,
-      );
-      try {
-        window.localStorage.setItem(STORAGE_KEY_HISTORY, "[]");
-      } catch (storageError) {
-        console.warn(
-          "[DataStore] Failed to reset stored history.",
-          storageError,
-        );
-      }
-      return [];
-    }
-  }
-
+  /**
+   * Rejects, without writing anything, if stored data cannot be read. Unless
+   * this succeeds, the store refuses all saves.
+   */
   async init() {
-    const savedCurrentJson = window.localStorage.getItem(STORAGE_KEY_CURRENT);
-    if (savedCurrentJson) {
-      this.#currentSprite = this.#loadSpriteFromJson(savedCurrentJson);
+    // Read everything before the first write.
+    const current = readStored(STORAGE_KEY_CURRENT, STORAGE_KEY_CURRENT_V1);
+    const history = readStored(STORAGE_KEY_HISTORY, STORAGE_KEY_HISTORY_V1);
+    const currentSprite =
+      current === undefined ? createDefaultSprite() : parseSprite(current);
+    const spriteHistory = history === undefined ? [] : parseHistory(history);
+
+    if (!isStored(STORAGE_KEY_CURRENT)) {
+      this.#writeCurrentSprite(currentSprite);
     }
-    if (!this.#currentSprite) {
-      this.#currentSprite = createDefaultSprite();
-      this.#saveCurrentSprite();
+    if (!isStored(STORAGE_KEY_HISTORY)) {
+      this.#writeHistory(spriteHistory);
     }
 
-    const savedHistoryJson = window.localStorage.getItem(STORAGE_KEY_HISTORY);
-    if (savedHistoryJson) {
-      this.#spriteHistory = this.#loadHistoryFromJson(savedHistoryJson);
-    } else {
-      window.localStorage.setItem(STORAGE_KEY_HISTORY, "[]");
-    }
+    this.#currentSprite = currentSprite;
+    this.#spriteHistory = spriteHistory;
+    this.#ready = true;
 
     setTimeout(() => {
       this.#emitChangeEvent("init", ["*"]);
     }, 0);
   }
 
-  #saveCurrentSprite() {
+  #assertReady() {
+    if (!this.#ready) {
+      throw new Error("Saved sprites are not loaded; refusing to change them");
+    }
+  }
+
+  #writeCurrentSprite(sprite) {
     window.localStorage.setItem(
       STORAGE_KEY_CURRENT,
-      JSON.stringify(serializeSprite(this.#currentSprite)),
+      JSON.stringify(serializeSprite(sprite)),
     );
   }
 
-  #saveHistory() {
-    this.#deduplicateHistory();
+  #writeHistory(sprites) {
     window.localStorage.setItem(
       STORAGE_KEY_HISTORY,
-      JSON.stringify(this.#spriteHistory.map(serializeSprite)),
+      JSON.stringify(sprites.map(serializeSprite)),
     );
+  }
+
+  #saveCurrentSprite() {
+    this.#assertReady();
+    this.#writeCurrentSprite(this.#currentSprite);
+    this.#unsavedPixels = false;
+  }
+
+  /** Save pixels drawn with setPixel. Call when a stroke ends. */
+  flush() {
+    if (this.#unsavedPixels) this.#saveCurrentSprite();
+  }
+
+  #saveHistory() {
+    this.#assertReady();
+    this.#deduplicateHistory();
+    this.#writeHistory(this.#spriteHistory);
   }
 
   #deduplicateHistory() {
@@ -253,11 +235,33 @@ class DataStore extends EventTarget {
   }
 
   set currentSprite(sprite) {
+    this.#assertReady();
     if (!sprite.id) {
       sprite.id = v4WithTimestamp();
     }
     migrateSpriteTiming(sprite);
     this.#currentSprite = sprite;
+    this.#saveCurrentSprite();
+    this.#emitChangeEvent("update", ["currentSprite"]);
+  }
+
+  get palette() {
+    return this.#currentSprite?.palette ?? null;
+  }
+
+  /**
+   * Recolor every pixel that uses a palette slot.
+   * @param {number} index
+   * @param {number} rgb packed RGB
+   */
+  setPaletteColor(index, rgb) {
+    this.#assertReady();
+    const { palette } = this.#currentSprite;
+    assertColorSlot(palette, index);
+    if (!Number.isInteger(rgb) || rgb < 0 || rgb > 0xffffff) {
+      throw new RangeError(`Invalid color: ${rgb}`);
+    }
+    palette[index] = rgb;
     this.#saveCurrentSprite();
     this.#emitChangeEvent("update", ["currentSprite"]);
   }
@@ -292,17 +296,7 @@ class DataStore extends EventTarget {
     }
 
     for (const frame of this.#currentSprite.frames) {
-      const pixels = frame.pixels ?? [];
-      const resized = resizePixelGrid(
-        oldW,
-        oldH,
-        newW,
-        newH,
-        pixels.length === oldW * oldH
-          ? pixels
-          : new Array(oldW * oldH).fill(null),
-      );
-      frame.pixels = resized;
+      frame.pixels = resizePixelGrid(oldW, oldH, newW, newH, frame.pixels);
     }
 
     this.#currentSprite.width = newW;
@@ -322,7 +316,7 @@ class DataStore extends EventTarget {
   get currentSpriteIsEmpty() {
     return (
       this.#currentSprite?.frames?.every((frame) =>
-        frame.pixels.every((pixel) => pixel == null),
+        frame.pixels.every((pixel) => pixel === TRANSPARENT),
       ) ?? true
     );
   }
@@ -331,24 +325,31 @@ class DataStore extends EventTarget {
     return this.#currentSprite?.frames?.[index] ?? null;
   }
 
-  setFrame(index, image) {
-    if (
-      this.#currentSprite &&
-      index >= 0 &&
-      index < this.#currentSprite.frames.length
-    ) {
-      const prev = this.#currentSprite.frames[index];
-      const delay = clampStoredFrameDelayMs(
-        image.delay ?? prev?.delay ?? DEFAULT_FRAME_DELAY_MS,
-      );
-      const pixels = Array.isArray(image.pixels) ? image.pixels : prev?.pixels;
-      if (!pixels) {
-        return;
-      }
-      this.#currentSprite.frames[index] = { delay, pixels };
-      this.#saveCurrentSprite();
-      this.#emitChangeEvent("update", ["currentSprite"]);
+  #requireFrame(index) {
+    this.#assertReady();
+    const frame = this.#currentSprite.frames[index];
+    if (!frame) {
+      throw new RangeError(`No frame at index ${index}`);
     }
+    return frame;
+  }
+
+  setFrame(index, image) {
+    const prev = this.#requireFrame(index);
+    const { width, height, palette, frames } = this.#currentSprite;
+    const pixels = image.pixels ?? prev.pixels;
+    if (pixels.length !== width * height) {
+      throw new RangeError(
+        `Expected ${width * height} pixels, got ${pixels.length}`,
+      );
+    }
+    pixels.forEach((pixel) => assertPixel(pixel, palette.length));
+    frames[index] = {
+      delay: clampStoredFrameDelayMs(image.delay ?? prev.delay),
+      pixels,
+    };
+    this.#saveCurrentSprite();
+    this.#emitChangeEvent("update", ["currentSprite"]);
   }
 
   /**
@@ -379,7 +380,7 @@ class DataStore extends EventTarget {
         delay,
         pixels: new Array(
           this.#currentSprite.width * this.#currentSprite.height,
-        ).fill(null),
+        ).fill(TRANSPARENT),
       };
       if (index === -1) {
         this.#currentSprite.frames.push(newFrame);
@@ -408,17 +409,21 @@ class DataStore extends EventTarget {
 
   getPixel(frameIndex, pixelIndex) {
     return (
-      this.#currentSprite?.frames?.[frameIndex]?.pixels?.[pixelIndex] ?? null
+      this.#currentSprite?.frames?.[frameIndex]?.pixels?.[pixelIndex] ??
+      TRANSPARENT
     );
   }
 
+  /** Does not save, because a stroke sets many pixels; call flush() after it. */
   setPixel(frameIndex, pixelIndex, pixel) {
-    const frame = this.#currentSprite?.frames?.[frameIndex];
-    if (frame && pixelIndex >= 0 && pixelIndex < frame.pixels.length) {
-      frame.pixels[pixelIndex] = pixel;
-      this.#saveCurrentSprite();
-      this.#emitChangeEvent("update", ["currentSprite"]);
+    const { pixels } = this.#requireFrame(frameIndex);
+    if (pixels[pixelIndex] === undefined) {
+      throw new RangeError(`No pixel at index ${pixelIndex}`);
     }
+    assertPixel(pixel, this.#currentSprite.palette.length);
+    pixels[pixelIndex] = pixel;
+    this.#unsavedPixels = true;
+    this.#emitChangeEvent("update", ["currentSprite"]);
   }
 
   saveToHistory() {
@@ -497,24 +502,25 @@ class DataStore extends EventTarget {
   }
 
   clearHistory() {
+    this.#assertReady();
     this.#spriteHistory = [];
     this.#saveHistory();
     this.#emitChangeEvent("delete", ["spriteHistory"]);
   }
 
   newSprite(width = 16, height = 16, frameCount = 1) {
+    this.#assertReady();
     this.#currentSprite = createDefaultSprite(width, height, frameCount);
     this.#saveCurrentSprite();
     this.#emitChangeEvent("update", ["currentSprite"]);
   }
 
+  /** Throws if the JSON is not a readable sprite. */
   import(jsonData) {
-    const sprite = this.#loadSpriteFromJson(jsonData);
-    if (sprite) {
-      this.#currentSprite = sprite;
-      this.#saveCurrentSprite();
-      this.#emitChangeEvent("update", ["currentSprite"]);
-    }
+    this.#assertReady();
+    this.#currentSprite = parseSprite(JSON.parse(jsonData));
+    this.#saveCurrentSprite();
+    this.#emitChangeEvent("update", ["currentSprite"]);
   }
 
   export() {

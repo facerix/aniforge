@@ -4,9 +4,7 @@
  *
  * Usage:
  *   const modal = document.querySelector('confirmation-modal');
- *   modal.addEventListener('confirm', () => { ... });
- *   modal.addEventListener('cancel', () => { ... });
- *   modal.showModal('Are you sure you want to delete this?', { optionalContext });
+ *   if (await modal.confirm('Are you sure you want to delete this?')) { ... }
  *
  * CSS variables for customization (set on :host or a parent):
  *   --confirmation-primary: #4a4a4a
@@ -207,10 +205,10 @@ const CSS = `
 `;
 
 class ConfirmationModal extends HTMLElement {
-  #ready = false;
-  #message = "";
-  #context = null;
   #modal = null;
+  #messageEl = null;
+  /** Answers the pending confirm(), if any. */
+  #resolve = null;
 
   constructor() {
     super();
@@ -224,13 +222,13 @@ class ConfirmationModal extends HTMLElement {
 
     const closeIcon = closeIconSvg.cloneNode(true);
 
-    this.#modal = h("dialog", { closedby: "any" }, [
+    this.#modal = h("dialog", { closedBy: "any" }, [
       h("header", {}, [
         h("h3", { innerText: "Confirmation" }),
         h("button", { id: "close-modal" }, [closeIcon]),
       ]),
       h("form", { method: "dialog", autocomplete: "off" }, [
-        h("p", { id: "message", innerText: "Are you sure?" }),
+        (this.#messageEl = h("p", { id: "message" })),
         h("div", { className: "actions" }, [
           h("input", { type: "button", id: "btnCancel", value: "Cancel" }),
           h("input", { type: "submit", id: "btnOk", value: "OK" }),
@@ -238,61 +236,53 @@ class ConfirmationModal extends HTMLElement {
       ]),
     ]);
     shadow.appendChild(this.#modal);
-  }
 
-  #onClose(evt) {
-    evt.preventDefault();
-    this.#emit("cancel");
-    this.#modal?.close();
-  }
-
-  #init() {
-    const closeHandler = this.#onClose.bind(this);
-    this.shadowRoot
-      .querySelector("#close-modal")
-      .addEventListener("click", closeHandler);
-    this.shadowRoot
-      .querySelector("#btnCancel")
-      .addEventListener("click", closeHandler);
-
-    this.shadowRoot
-      .querySelector("dialog form")
-      .addEventListener("submit", (evt) => {
-        if (evt.submitter?.id === "btnOk") {
-          this.#emit("confirm");
-        }
-        this.#modal?.close();
-      });
-    this.#ready = true;
-  }
-
-  #emit(eventName, detail = {}) {
-    const payload = { ...detail };
-    if (this.#context !== null) {
-      payload.context = this.#context;
+    for (const id of ["close-modal", "btnCancel"]) {
+      shadow
+        .getElementById(id)
+        .addEventListener("click", () => this.#close(""));
     }
-    this.dispatchEvent(new CustomEvent(eventName, { detail: payload }));
+    shadow.querySelector("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      this.#close("OK");
+    });
+    // Covers Escape. This event is queued, so it may be left over from an
+    // earlier dialog; ignore it if another one is open.
+    this.#modal.addEventListener("close", () => {
+      if (!this.#modal.open) this.#settle();
+    });
   }
 
-  render() {
-    if (this.#ready) {
-      this.shadowRoot.querySelector("#message").innerText = this.#message;
-    }
+  /** Answers right away instead of waiting for the "close" event. */
+  #close(returnValue) {
+    this.#modal.close(returnValue);
+    this.#settle();
+  }
+
+  #settle() {
+    this.#resolve?.(this.#modal.returnValue === "OK");
+    this.#resolve = null;
   }
 
   /**
-   * Show the confirmation modal
-   * @param {string} message - The confirmation message to display
-   * @param {*} [context] - Optional context passed to confirm/cancel event detail
+   * Ask the user to confirm. Every way of dismissing the dialog other than OK
+   * resolves to false.
+   * @param {string} message
+   * @returns {Promise<boolean>}
    */
-  showModal(message, context) {
-    this.#message = message;
-    this.#context = context ?? null;
-    if (!this.#ready) {
-      this.#init();
+  confirm(message) {
+    if (this.#modal.open) {
+      throw new Error("A confirmation is already open");
     }
-    this.render();
-    this.#modal?.showModal();
+    // The last dialog's "close" event may not have arrived yet. Answer it before
+    // its returnValue is reset.
+    this.#settle();
+    this.#messageEl.innerText = message;
+    this.#modal.returnValue = "";
+    this.#modal.showModal();
+    return new Promise((resolve) => {
+      this.#resolve = resolve;
+    });
   }
 }
 

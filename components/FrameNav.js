@@ -2,13 +2,15 @@
  * FrameNav Web Component
  *
  * Filmstrip view of sprite frames with navigation controls. No DataStore dependency.
- * Parent sets `frames`, `frameIndex`, and `frameTotal` and listens to custom events.
+ * Parent sets the properties below and listens to custom events. Only `frames`
+ * redraws the filmstrip, so set `dimensions` and `palette` before it.
  *
  * Events: frame-previous, frame-next, frame-add, frame-remove, frame-select
  *
  * Usage:
  *   <frame-nav></frame-nav>
  *   frameNav.dimensions = { width: 16, height: 16 };
+ *   frameNav.palette = [null, 0x000000, ...];
  *   frameNav.frames = [...];
  *   frameNav.frameIndex = 0;
  *   frameNav.frameTotal = 4;
@@ -122,6 +124,7 @@ class FrameNav extends HTMLElement {
   #frameTotal = 1;
   #frames = [];
   #dimensions = [16, 16];
+  #palette = [null];
   #filmstripEl = null;
   #numberEl = null;
   #totalEl = null;
@@ -137,7 +140,14 @@ class FrameNav extends HTMLElement {
 
   set dimensions({ width, height }) {
     this.#dimensions = [width, height];
-    this.#renderFilmstrip();
+  }
+
+  get palette() {
+    return this.#palette;
+  }
+
+  set palette(value) {
+    this.#palette = value;
   }
 
   get frames() {
@@ -213,9 +223,7 @@ class FrameNav extends HTMLElement {
       });
       cell.dataset.index = String(i);
       const thumb = document.createElement("sprite-thumbnail");
-      thumb.spriteData = frame
-        ? { ...frame, width, height }
-        : { width, height, pixels: [] };
+      thumb.spriteData = { ...frame, width, height, palette: this.#palette };
       cell.appendChild(thumb);
       cell.addEventListener("click", () => {
         this.dispatchEvent(

@@ -19,9 +19,7 @@ export class ServiceWorkerManager {
 
   async register() {
     if (!("serviceWorker" in navigator)) {
-      console.warn(
-        `[AniForge] Service Workers not supported in this browser`,
-      );
+      console.warn(`[AniForge] Service Workers not supported in this browser`);
       return null;
     }
 
@@ -33,10 +31,7 @@ export class ServiceWorkerManager {
       this.#isRegistered = true;
 
       this.#checkForMultipleWorkers().catch((error) => {
-        console.warn(
-          `[AniForge] Error checking for multiple workers:`,
-          error,
-        );
+        console.warn(`[AniForge] Error checking for multiple workers:`, error);
       });
 
       if (!this.#listenersSetup) {
@@ -243,16 +238,12 @@ export class ServiceWorkerManager {
     }
 
     try {
-      console.log(
-        `[AniForge] Manually checking for service worker updates...`,
-      );
+      console.log(`[AniForge] Manually checking for service worker updates...`);
       await this.#registration.update();
 
       setTimeout(() => {
         if (this.#registration.waiting && navigator.serviceWorker.controller) {
-          console.log(
-            `[AniForge] Update check found waiting service worker`,
-          );
+          console.log(`[AniForge] Update check found waiting service worker`);
           this.#dispatchUpdateEvent(this.#registration.waiting);
         }
       }, 100);
@@ -295,10 +286,7 @@ export class ServiceWorkerManager {
       const cacheInfo = await this.getCacheInfo();
       return cacheInfo?.version || null;
     } catch (error) {
-      console.error(
-        `[AniForge] Failed to get service worker version:`,
-        error,
-      );
+      console.error(`[AniForge] Failed to get service worker version:`, error);
       return null;
     }
   }
@@ -381,14 +369,10 @@ export class ServiceWorkerManager {
               !this.#registration.waiting ||
               this.#registration.waiting !== targetWorker
             ) {
-              console.log(
-                `[AniForge] Old waiting worker has been terminated`,
-              );
+              console.log(`[AniForge] Old waiting worker has been terminated`);
               this.#dispatchUpdateProgress("Preparing to reload...");
             } else {
-              console.warn(
-                `[AniForge] Warning: Waiting worker still exists`,
-              );
+              console.warn(`[AniForge] Warning: Waiting worker still exists`);
               this.#dispatchUpdateProgress(
                 "Waiting for old worker to terminate...",
               );

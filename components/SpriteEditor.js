@@ -1,11 +1,12 @@
 /**
  * Main pixel editor: grid canvas, drawing tools, viewport sizing.
  *
- * Data flow: parent sets `sprite`, `onSetPixel`, and `onSetFrame` (see getters/setters below).
+ * Data flow: parent sets `sprite`, `onSetPixel`, `onStrokeEnd`, and `onSetFrame` (see getters/setters below).
  */
 
 import { h } from "/src/domUtils.js";
-import { hexToRgb, rgbToHex } from "/src/utils.js";
+import { drawFrame } from "/src/frameCanvas.js";
+import { TRANSPARENT } from "/src/palette.js";
 
 const TOOLS = {
   PENCIL: "pencil",
@@ -54,7 +55,7 @@ class SpriteEditor extends HTMLElement {
   #isDrawing = false;
   #lastPixel = null;
   #frameIndex = 0;
-  #color = "#000000";
+  #colorIndex = 1;
   #tool = TOOLS.PENCIL;
   /** @type {ResizeObserver | null} */
   #resizeObserver = null;
@@ -66,7 +67,7 @@ class SpriteEditor extends HTMLElement {
   #onBlur = null;
   #onCanvasMouseMoveBound = null;
   #marchRaf = 0;
-  /** @type {{ width: number; height: number; frameCount: number; frames: { delay?: number; pixels: (number|null)[] }[] } | null} */
+  /** @type {{ width: number; height: number; frameCount: number; palette: (number|null)[]; frames: { delay?: number; pixels: number[] }[] } | null} */
   #sprite = null;
   /** @type {{ x: number; y: number; width: number; height: number } | null} */
   #selection = null;
@@ -94,13 +95,13 @@ class SpriteEditor extends HTMLElement {
     this.#render();
   }
 
-  get color() {
-    return this.#color;
+  /** Palette slot that the pencil and fill tools draw with. */
+  get colorIndex() {
+    return this.#colorIndex;
   }
 
-  set color(value) {
-    if (this.#color === value) return;
-    this.#color = value;
+  set colorIndex(value) {
+    this.#colorIndex = value;
   }
 
   get tool() {
@@ -135,13 +136,19 @@ class SpriteEditor extends HTMLElement {
 
   /**
    * Called when a single pixel should change. Signature matches DataStore.setPixel.
-   * @type {(frameIndex: number, pixelIndex: number, pixel: number | null) => void | undefined}
+   * @type {(frameIndex: number, pixelIndex: number, pixel: number) => void | undefined}
    */
   onSetPixel;
 
   /**
+   * Called after the last onSetPixel of a pencil or eraser stroke.
+   * @type {() => void | undefined}
+   */
+  onStrokeEnd;
+
+  /**
    * Called when a full frame should be replaced (e.g. flood fill). Signature matches DataStore.setFrame.
-   * @type {(frameIndex: number, frame: { delay?: number; pixels: (number|null)[] }) => void | undefined}
+   * @type {(frameIndex: number, frame: { delay?: number; pixels: number[] }) => void | undefined}
    */
   onSetFrame;
 
@@ -367,14 +374,14 @@ class SpriteEditor extends HTMLElement {
     const sprite = this.#sprite;
     if (!sprite || typeof this.onSetPixel !== "function") return;
     const pixelIndex = pixelX + pixelY * sprite.width;
-    this.onSetPixel(this.#frameIndex, pixelIndex, hexToRgb(this.#color));
+    this.onSetPixel(this.#frameIndex, pixelIndex, this.#colorIndex);
   }
 
   #erasePixel(pixelX, pixelY) {
     const sprite = this.#sprite;
     if (!sprite || typeof this.onSetPixel !== "function") return;
     const pixelIndex = pixelX + pixelY * sprite.width;
-    this.onSetPixel(this.#frameIndex, pixelIndex, null);
+    this.onSetPixel(this.#frameIndex, pixelIndex, TRANSPARENT);
   }
 
   #floodFill(pixelX, pixelY) {
@@ -385,9 +392,9 @@ class SpriteEditor extends HTMLElement {
 
     const w = sprite.width;
     const startIndex = pixelX + pixelY * w;
-    const targetColor = frame.pixels[startIndex];
-    const replacementColor = hexToRgb(this.#color);
-    if (targetColor === replacementColor) return;
+    const targetIndex = frame.pixels[startIndex];
+    const replacementIndex = this.#colorIndex;
+    if (targetIndex === replacementIndex) return;
 
     const pixels = frame.pixels.slice();
     const idx = (x, y) => x + y * w;
@@ -396,8 +403,8 @@ class SpriteEditor extends HTMLElement {
     while (stack.length > 0) {
       const [x, y] = stack.pop();
       const i = idx(x, y);
-      if (pixels[i] !== targetColor) continue;
-      pixels[i] = replacementColor;
+      if (pixels[i] !== targetIndex) continue;
+      pixels[i] = replacementIndex;
       if (x > 0) stack.push([x - 1, y]);
       if (x < w - 1) stack.push([x + 1, y]);
       if (y > 0) stack.push([x, y - 1]);
@@ -421,8 +428,10 @@ class SpriteEditor extends HTMLElement {
   }
 
   #endCanvasStroke() {
+    const wasDrawing = this.#isDrawing;
     this.#isDrawing = false;
     this.#lastPixel = null;
+    if (wasDrawing) this.onStrokeEnd?.();
     if (this.#tool === TOOLS.MARQUEE) {
       if (this.#isSelecting && this.#selectionStart) {
         this.#isSelecting = false;
@@ -492,7 +501,7 @@ class SpriteEditor extends HTMLElement {
       for (let sx = sel.x; sx < sel.x + sel.width; sx++) {
         const idx = sx + sy * w;
         srcPixels.push(pixels[idx]);
-        pixels[idx] = null;
+        pixels[idx] = TRANSPARENT;
       }
     }
 
@@ -671,19 +680,7 @@ class SpriteEditor extends HTMLElement {
     const editFrame = sprite.frames[this.#frameIndex];
     if (!editFrame) return;
 
-    for (let i = 0; i < editFrame.pixels.length; i++) {
-      const pixel = editFrame.pixels[i];
-      if (pixel === null) continue;
-      const pixelX = i % sprite.width;
-      const pixelY = Math.floor(i / sprite.width);
-      this.#ctx.fillStyle = rgbToHex(pixel);
-      this.#ctx.fillRect(
-        pixelX * this.#cellWidth,
-        pixelY * this.#cellHeight,
-        this.#cellWidth,
-        this.#cellHeight,
-      );
-    }
+    drawFrame(this.#ctx, sprite, editFrame.pixels, cw, ch);
 
     if (
       this.#tool === TOOLS.MARQUEE &&

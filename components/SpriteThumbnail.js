@@ -1,10 +1,9 @@
 /**
  * SpriteThumbnail Web Component
  * Renders a thumbnail of a single sprite frame that auto-sizes to fit its container
- * Uses individual div elements for pixels instead of canvas
  */
 
-import { rgbToHex } from "/src/utils.js";
+import { createFrameCanvas } from "/src/frameCanvas.js";
 
 class SpriteThumbnail extends HTMLElement {
   #spriteData = null;
@@ -18,6 +17,7 @@ class SpriteThumbnail extends HTMLElement {
     this.render();
   }
 
+  /** @param {{ width: number; height: number; palette: (number|null)[]; pixels: number[] } | null} data */
   set spriteData(data) {
     this.#spriteData = data;
     this.render();
@@ -53,22 +53,6 @@ class SpriteThumbnail extends HTMLElement {
     }
 
     const { width, height, pixels } = this.#spriteData;
-    const pixelWidthPct = 100 / width;
-    const pixelHeightPct = 100 / height;
-
-    let pixelsHtml = "";
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const index = y * width + x;
-        const pixel = pixels[index];
-        if (pixel !== null) {
-          const color = rgbToHex(pixel);
-          const left = x * pixelWidthPct;
-          const top = y * pixelHeightPct;
-          pixelsHtml += `<span style="left:${left}%;top:${top}%;width:${pixelWidthPct}%;height:${pixelHeightPct}%;background:${color}"></span>`;
-        }
-      }
-    }
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -90,12 +74,19 @@ class SpriteThumbnail extends HTMLElement {
           background: transparent;
           overflow: hidden;
         }
-        .container span {
+        canvas {
           position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          image-rendering: pixelated;
         }
       </style>
-      <div class="container">${pixelsHtml}</div>
+      <div class="container"></div>
     `;
+    this.shadowRoot
+      .querySelector(".container")
+      .appendChild(createFrameCanvas(this.#spriteData, pixels));
   }
 }
 
