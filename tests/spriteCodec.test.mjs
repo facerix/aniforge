@@ -7,7 +7,7 @@ import {
   rowsToPixels,
   serializeFrame,
   serializeSprite,
-} from "../src/spriteCodec.js";
+} from "../dist/src/spriteCodec.js";
 
 // Copied from verminslayer src/canvas/sprites.ts
 const GOTREK_PALETTE = [

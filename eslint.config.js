@@ -1,9 +1,10 @@
-const prettier = require("eslint-plugin-prettier");
-const prettierConfig = require("eslint-config-prettier");
+import prettier from "eslint-plugin-prettier";
+import prettierConfig from "eslint-config-prettier";
+import tseslint from "typescript-eslint";
 
-module.exports = [
+export default [
   {
-    files: ["**/*.js"],
+    files: ["**/*.{js,ts}"],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "module",
@@ -107,6 +108,24 @@ module.exports = [
       "no-unsafe-negation": "warn",
       "use-isnan": "warn",
       "valid-typeof": "warn",
+    },
+  },
+  {
+    files: ["**/*.ts"],
+    languageOptions: { parser: tseslint.parser },
+    plugins: { "@typescript-eslint": tseslint.plugin },
+    rules: {
+      "no-undef": "off",
+      "no-unused-vars": "off",
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+          ignoreRestSiblings: true,
+        },
+      ],
     },
   },
   {

@@ -16,8 +16,10 @@ Use Node 24 and pnpm. Run `pnpm install` from the project root.
 
 ### Commands
 
-- **Start server**: `pnpm start` (live-server at http://localhost:8080)
-- **Test**: `pnpm test` (Node 24 built-in runner, `tests/*.test.mjs`)
+- **Start server**: `pnpm start` (watches source and serves `dist/` at http://localhost:8080)
+- **Build**: `pnpm build` (compiles TypeScript and copies browser assets into `dist/`)
+- **Type-check**: `pnpm typecheck`
+- **Test**: `pnpm test` (builds and runs `tests/*.test.mjs` against `dist/`)
 - **Lint**: `pnpm lint`
 - **Format**: `pnpm format`
 - **Auto-fix linting**: `pnpm lint:fix`
@@ -25,6 +27,8 @@ Use Node 24 and pnpm. Run `pnpm install` from the project root.
 ### Service Worker
 
 Separate `sw.js` (production) and `sw-dev.js` (development) files. Automatically detects environment via `isDevelopmentMode()` in `domUtils.js`.
+
+The build preserves the app’s URLs. TypeScript imports use `.js` specifiers for the modules browsers load from `dist/`. The classic service workers and vendored encoders are copied into the build with the other static assets.
 
 ## Data Format
 
@@ -84,15 +88,16 @@ Snapshots share unchanged frames and palettes with the sprite, so those are neve
 │   ├── SpriteEditor.js    # Drawing canvas and tools
 │   └── ...
 ├── src/                   # Core utilities
-│   ├── DataStore.js       # Singleton data store (localStorage)
+│   ├── DataStore.ts       # Singleton data store (localStorage)
 │   ├── ServiceWorkerManager.js # Service worker lifecycle
 │   ├── domUtils.js        # DOM helper functions (h() function)
 │   ├── frameCanvas.js     # Draws a frame as one scaled bitmap
-│   ├── frameTiming.js     # Per-frame delays
-│   ├── palette.js         # Default palette, color lookup and remapping
-│   ├── spriteCodec.js     # Stored sprite format and v1 migration
-│   ├── UndoStack.js       # Undo and redo states
-│   └── uuid.js            # UUID generation
+│   ├── frameTiming.ts     # Per-frame delays
+│   ├── palette.ts         # Default palette, color lookup and remapping
+│   ├── spriteCodec.ts     # Stored sprite format and v1 migration
+│   ├── spriteTypes.d.ts   # In-memory sprite and frame types
+│   ├── UndoStack.ts       # Undo and redo states
+│   └── uuid.ts            # UUID generation
 ├── tests/                 # Unit tests (pnpm test)
 ├── images/                # SVG/PNG assets
 └── icons/                 # PWA icons

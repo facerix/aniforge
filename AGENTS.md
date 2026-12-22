@@ -10,12 +10,12 @@ Agent-specific guidance. See [README.md](README.md) for project overview, archit
 import DataStore from "/src/DataStore.js";
 
 DataStore.addEventListener("change", (evt) => {
-  const { changeType, items } = evt.detail;
-  // changeType: "init" | "add" | "update" | "delete"
+  const { changeType, currentSprite, spriteHistory } = evt.detail;
+  // changeType: "init" | "add" | "update" | "load" | "delete"
 });
 
-const items = DataStore.items;
-DataStore.updateItem(item);
+const sprite = DataStore.currentSprite;
+DataStore.setFrameDelay(frameIndex, delayMs);
 ```
 
 `DataStore.setPixel()` does not save; `commitEdit()` or `flush()` does. Every other change saves immediately.
@@ -70,22 +70,22 @@ el.dataset.id = "456";
 
 | File                          | Purpose                             |
 | ----------------------------- | ----------------------------------- |
-| `src/DataStore.js`            | Central data store (localStorage)   |
-| `src/UndoStack.js`            | Undo and redo states                |
+| `src/DataStore.ts`            | Central data store (localStorage)   |
+| `src/UndoStack.ts`            | Undo and redo states                |
 | `src/domUtils.js`             | `h()` helper, `isDevelopmentMode()` |
-| `src/palette.js`              | Default palette, color lookup       |
+| `src/palette.ts`              | Default palette, color lookup       |
 | `src/frameCanvas.js`          | Draws a frame as one scaled bitmap  |
-| `src/spriteCodec.js`          | Stored sprite format, v1 migration  |
+| `src/spriteCodec.ts`          | Stored sprite format, v1 migration  |
 | `components/PalettePicker.js` | Palette swatches, slot editing      |
 | `src/ServiceWorkerManager.js` | Service worker lifecycle            |
-| `src/uuid.js`                 | UUID generation                     |
+| `src/uuid.ts`                 | UUID generation                     |
 | `sw-core.js`                  | Shared service worker logic         |
 | `sw.js`                       | Production service worker           |
 | `sw-dev.js`                   | Development service worker          |
 
 ## Common Tasks
 
-**Adding an item:** Create object → `DataStore.addItem()` → listen for "change" to re-render.
+**Editing a sprite:** Call the relevant DataStore method and listen for "change" to re-render.
 
 **Adding a module:** Add it to `getCoreResources()` in `sw-core.js`. `pnpm test` fails if it is missing.
 
@@ -100,12 +100,12 @@ el.dataset.id = "456";
 
 ## Testing
 
-Run `pnpm test` for `src/` logic (`tests/*.test.mjs`).
+Run `pnpm test` to build and test the emitted JavaScript in `dist/`. Use `.js` specifiers in TypeScript imports to match browser URLs.
 
-Use @Browser at `http://localhost:8080` (assume server is already running). Verify UI, interactions, console, service worker.
+Use @Browser at `http://localhost:8080` (serve `dist/` with `pnpm start`). Verify UI, interactions, console, service worker.
 
 ## Checklist
 
 **Before:** Offline support? DataStore? Using `h()`?
 
-**After:** `pnpm format` → `pnpm lint` → fix lint → `pnpm test` → test in browser
+**After:** `pnpm format` → `pnpm lint` → fix lint → `pnpm typecheck` → `pnpm test` → test in browser

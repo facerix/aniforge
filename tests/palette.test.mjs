@@ -8,7 +8,7 @@ import {
   toGifColorTable,
   TRANSPARENT,
   pixelsToRgba,
-} from "../src/palette.js";
+} from "../dist/src/palette.js";
 
 test("default palette is transparent plus 32 distinct colors", () => {
   assert.equal(TRANSPARENT, 0);

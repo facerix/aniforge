@@ -3,11 +3,18 @@
   "version": "0.0.1",
   "description": "Web app for working with animated images and sprite sheets",
   "main": "index.html",
+  "type": "module",
   "scripts": {
     "vendor": "node scripts/vendor.mjs",
     "postinstall": "node scripts/vendor.mjs",
-    "start": "live-server --no-browser",
-    "test": "node --test",
+    "start": "pnpm dev",
+    "dev": "pnpm build && concurrently -k -n ts,assets,serve \"npm:dev:ts\" \"npm:dev:assets\" \"npm:dev:serve\"",
+    "dev:ts": "tsc --watch --preserveWatchOutput",
+    "dev:assets": "chokidar 'index.js' 'about.js' 'src/*.js' 'components/*.js' '*.html' 'main.css' 'manifest.json' '*.svg' '*.ico' '*.png' 'sw*.js' 'icons/**' 'images/**' 'fonts/**' 'vendor/**' -c 'node scripts/copy-assets.mjs'",
+    "dev:serve": "live-server dist --no-browser --host=127.0.0.1",
+    "build": "node scripts/copy-assets.mjs --clean && tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm build && node --test",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
@@ -21,13 +28,17 @@
   },
   "packageManager": "pnpm@11.3.0",
   "devDependencies": {
-    "gifenc": "1.0.3",
-    "upng-js": "2.1.0",
+    "chokidar-cli": "^3.0.0",
+    "concurrently": "^9.2.5",
     "esbuild": "^0.24.0",
     "eslint": "^9.0.0",
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-prettier": "^5.1.0",
+    "gifenc": "1.0.3",
     "live-server": "^1.2.2",
-    "prettier": "^3.0.0"
+    "prettier": "^3.0.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "upng-js": "2.1.0"
   }
 }

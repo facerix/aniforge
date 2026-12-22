@@ -10,7 +10,7 @@ const getCurrTimestampAsHex = () => {
   return new Date().getTime().toString(16).slice(0, 8);
 };
 
-const getRandomHexSequence = (digits) => {
+const getRandomHexSequence = (digits: number) => {
   const seq = [];
   for (let i = 0; i < digits; i++) {
     seq[i] = ((Math.random() * 16) | 0).toString(16);
