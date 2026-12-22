@@ -243,6 +243,16 @@ a:focus-visible {
   outline: var(--accent-color) auto 1px;
 }
 
+#load-error {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 8px 16px;
+  text-align: center;
+  font-weight: bold;
+  background-color: #8b1a1a;
+  color: #fff;
+}
+
 /* util classes */
 
 .u-hidden {

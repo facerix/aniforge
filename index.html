@@ -151,6 +151,10 @@
       <img src="/logo.png" alt="App logo" />
       <h1>AniForge</h1>
     </header>
+    <p id="load-error" role="alert" hidden>
+      Could not load your saved sprites. They have not been changed, and new
+      work will not be saved.
+    </p>
     <nav id="menu-bar">
       <button id="btn-new">
         <img src="/images/new.svg" alt="New Sprite" />
@@ -206,9 +210,8 @@
         <button id="line">Line</button>
         <button id="rectangle">Rectangle</button>
         <button id="circle">Circle</button>
-        <button id="ellipse">Ellipse</button>
-        <label for="color-picker">Color</label> -->
-        <input type="color" id="color-picker" value="#000000" />
+        <button id="ellipse">Ellipse</button> -->
+        <palette-picker></palette-picker>
       </div>
       <div id="canvas-container">
         <frame-nav></frame-nav>

@@ -139,11 +139,9 @@ class HistoryList extends HTMLElement {
       li.dataset.id = item.id;
 
       const thumbnail = document.createElement("sprite-thumbnail");
-      const { width, height } = item;
+      const { width, height, palette } = item;
       if (item.frames && item.frames.length > 0) {
-        thumbnail.spriteData = item.frames[0]
-          ? { ...item.frames[0], width, height }
-          : { width, height, pixels: [] };
+        thumbnail.spriteData = { ...item.frames[0], width, height, palette };
       }
       li.appendChild(thumbnail);
 

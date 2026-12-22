@@ -1,0 +1,174 @@
+/**
+ * PalettePicker Web Component
+ *
+ * Swatch grid for a sprite's palette, plus a color input that edits the selected
+ * slot. No DataStore dependency. The transparent entry is not shown.
+ *
+ * Properties: palette ([null, ...packed RGB]), selectedIndex
+ * Events: palette-select { index }, palette-color-change { index, rgb }
+ *
+ * Usage:
+ *   <palette-picker></palette-picker>
+ *   picker.palette = sprite.palette; // assign again after in-place changes
+ *   picker.addEventListener('palette-select', (e) => { index = e.detail.index; });
+ */
+
+import { h } from "/src/domUtils.js";
+import { assertColorSlot, colorHex } from "/src/palette.js";
+import { hexToRgb } from "/src/utils.js";
+
+/** Palettes above this size scroll. */
+const MAX_VISIBLE_SWATCHES = 36;
+
+const CSS = `
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, 20px);
+  grid-auto-rows: 20px;
+  width: max-content;
+}
+
+.grid.scrolls {
+  max-height: 240px;
+  overflow-y: scroll;
+  scrollbar-width: thin;
+}
+
+.swatch {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgba(128, 128, 128, 0.5);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.swatch[aria-pressed="true"] {
+  border: 2px solid #fff;
+  outline: 2px solid #000;
+  outline-offset: -3px;
+}
+
+.swatch:focus-visible {
+  outline: 2px solid var(--accent-color, #333);
+  outline-offset: -1px;
+}
+
+input {
+  box-sizing: border-box;
+  width: 60px;
+  height: 32px;
+  margin: 0;
+  padding: 2px;
+  border: 2px solid var(--accent-color, #333);
+  border-radius: 0;
+  background-color: #fff;
+  cursor: pointer;
+}
+`;
+
+class PalettePicker extends HTMLElement {
+  #palette = [null];
+  #selectedIndex = 1;
+  #grid = h("div", { className: "grid" });
+  #input = h("input", { type: "color", title: "Edit selected color" });
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).append(
+      h("style", { textContent: CSS }),
+      this.#grid,
+      this.#input,
+    );
+    this.#grid.setAttribute("role", "group");
+    this.#grid.setAttribute("aria-label", "Palette");
+    this.#input.setAttribute("aria-label", "Edit selected color");
+    this.#input.disabled = true;
+
+    this.#grid.addEventListener("click", (event) => {
+      const swatch = event.target.closest(".swatch");
+      if (!swatch) return;
+      this.selectedIndex = Number(swatch.dataset.index);
+      this.#emit("palette-select", { index: this.#selectedIndex });
+    });
+    // "change" fires once the color is chosen; "input" fires on every drag.
+    this.#input.addEventListener("change", () => {
+      this.#emit("palette-color-change", {
+        index: this.#selectedIndex,
+        rgb: hexToRgb(this.#input.value),
+      });
+    });
+  }
+
+  get palette() {
+    return this.#palette;
+  }
+
+  /** Resets the selection to 1 if the new palette has no such slot. */
+  set palette(value) {
+    this.#palette = value;
+    if (this.#selectedIndex >= value.length) {
+      this.#selectedIndex = 1;
+    }
+    this.#render();
+  }
+
+  get selectedIndex() {
+    return this.#selectedIndex;
+  }
+
+  set selectedIndex(value) {
+    assertColorSlot(this.#palette, value);
+    this.#selectedIndex = value;
+    this.#render();
+  }
+
+  #emit(name, detail) {
+    this.dispatchEvent(new CustomEvent(name, { bubbles: true, detail }));
+  }
+
+  /** Runs for every pixel drawn, so swatches are reused; this also keeps focus. */
+  #render() {
+    const count = this.#palette.length - 1;
+    if (this.#grid.childElementCount !== count) {
+      this.#grid.replaceChildren(
+        ...Array.from({ length: count }, (_, i) => {
+          const swatch = h("button", { type: "button", className: "swatch" });
+          swatch.dataset.index = String(i + 1);
+          return swatch;
+        }),
+      );
+      this.#grid.classList.toggle("scrolls", count > MAX_VISIBLE_SWATCHES);
+    }
+
+    for (const swatch of this.#grid.children) {
+      const index = Number(swatch.dataset.index);
+      const hex = colorHex(this.#palette, index);
+      if (swatch.dataset.color !== hex) {
+        swatch.dataset.color = hex;
+        swatch.style.backgroundColor = hex;
+        swatch.title = hex;
+        swatch.setAttribute("aria-label", `Color ${index}: ${hex}`);
+      }
+      const pressed = String(index === this.#selectedIndex);
+      if (swatch.getAttribute("aria-pressed") !== pressed) {
+        swatch.setAttribute("aria-pressed", pressed);
+      }
+    }
+
+    this.#input.disabled = count === 0;
+    if (count > 0) {
+      this.#input.value = colorHex(this.#palette, this.#selectedIndex);
+    }
+  }
+}
+
+customElements.define("palette-picker", PalettePicker);
+
+export default PalettePicker;

@@ -4,7 +4,7 @@
  *
  * Usage:
  *   const modal = document.querySelector('export-modal');
- *   modal.addEventListener('export', (evt) => { evt.detail.blob, evt.detail.filename });
+ *   modal.addEventListener('export', (evt) => { evt.detail.blob, evt.detail.filename, evt.detail.approximated });
  *   modal.addEventListener('cancel', () => { ... });
  *   modal.showModal(sprite);
  */
@@ -15,7 +15,7 @@ import {
   exportDelayMsForGif,
   frameDelayOrDefault,
 } from "/src/frameTiming.js";
-import { rgbToHex } from "/src/utils.js";
+import { colorHex, toGifColorTable, TRANSPARENT } from "/src/palette.js";
 
 const closeIconSvg = CreateSvg(
   '<path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
@@ -40,6 +40,9 @@ const FORMATS = [
     mime: "image/png",
   },
 ];
+
+/** GIF color table limit, including the transparent entry. */
+const GIF_MAX_COLORS = 256;
 
 const CSS = `
 :host {
@@ -275,26 +278,34 @@ const CSS = `
 /**
  * Render a single frame's pixels to a 2D context at the given offset.
  * @param {CanvasRenderingContext2D} ctx
- * @param {{ pixels: (number|null)[] }} frame
+ * @param {{ pixels: number[] }} frame
+ * @param {(number|null)[]} palette
  * @param {number} frameWidth - sprite width in pixels (row stride for frame.pixels)
  * @param {number} offsetX
  * @param {number} scale - pixel scale (1 = 1:1)
  */
-function drawFrameToContext(ctx, frame, frameWidth, offsetX, scale = 1) {
+function drawFrameToContext(
+  ctx,
+  frame,
+  palette,
+  frameWidth,
+  offsetX,
+  scale = 1,
+) {
   const w = frameWidth;
   for (let i = 0; i < frame.pixels.length; i++) {
     const pixel = frame.pixels[i];
-    if (pixel === null) continue;
+    if (pixel === TRANSPARENT) continue;
     const x = (i % w) * scale + offsetX;
     const y = Math.floor(i / w) * scale;
-    ctx.fillStyle = rgbToHex(pixel);
+    ctx.fillStyle = colorHex(palette, pixel);
     ctx.fillRect(x, y, scale, scale);
   }
 }
 
 /**
  * Build sprite-sheet dimensions: all frames in a horizontal row.
- * @param {{ width: number; height: number; frames: { pixels: (number|null)[] }[] }} sprite
+ * @param {{ width: number; height: number; frames: { pixels: number[] }[] }} sprite
  * @param {number} scale
  * @param {number} gap
  * @returns {{ sheetWidth: number; sheetHeight: number; frameWidth: number; frameHeight: number }}
@@ -331,15 +342,15 @@ function createSpriteSheetCanvas(sprite, scale = 1) {
 
   let x = 0;
   for (const frame of sprite.frames) {
-    drawFrameToContext(ctx, frame, sprite.width, x, scale);
+    drawFrameToContext(ctx, frame, sprite.palette, sprite.width, x, scale);
     x += frameWidth + layoutGap;
   }
   return canvas;
 }
 
 /**
- * Convert sprite frames to RGBA Uint8Array for gifenc.
- * @param {{ width: number; height: number; frames: { pixels: (number|null)[] }[] }} sprite
+ * Convert sprite frames to RGBA Uint8Array.
+ * @param {{ width: number; height: number; palette: (number|null)[]; frames: { pixels: number[] }[] }} sprite
  * @returns {Uint8Array[]} One RGBA array per frame
  */
 function spriteToRgbaFrames(sprite) {
@@ -349,19 +360,14 @@ function spriteToRgbaFrames(sprite) {
   return sprite.frames.map((frame) => {
     const buf = new Uint8Array(stride);
     for (let i = 0; i < frame.pixels.length; i++) {
-      const p = frame.pixels[i];
+      const pixel = frame.pixels[i];
+      if (pixel === TRANSPARENT) continue; // the buffer starts out transparent
+      const rgb = sprite.palette[pixel];
       const j = i * 4;
-      if (p === null) {
-        buf[j] = 0;
-        buf[j + 1] = 0;
-        buf[j + 2] = 0;
-        buf[j + 3] = 0;
-      } else {
-        buf[j] = (p >> 16) & 255;
-        buf[j + 1] = (p >> 8) & 255;
-        buf[j + 2] = p & 255;
-        buf[j + 3] = 255;
-      }
+      buf[j] = (rgb >> 16) & 255;
+      buf[j + 1] = (rgb >> 8) & 255;
+      buf[j + 2] = rgb & 255;
+      buf[j + 3] = 255;
     }
     return buf;
   });
@@ -404,7 +410,7 @@ class ExportModal extends HTMLElement {
       innerText: "Export",
     });
 
-    this.#modal = h("dialog", { closedby: "any" }, [
+    this.#modal = h("dialog", { closedBy: "any" }, [
       h("header", {}, [
         h("h3", { innerText: "Export Sprite" }),
         h("button", { id: "close-modal" }, [closeIcon]),
@@ -508,6 +514,7 @@ class ExportModal extends HTMLElement {
     }
 
     let blob;
+    let approximated = false;
     const filename = base;
 
     try {
@@ -522,7 +529,10 @@ class ExportModal extends HTMLElement {
           canvas.toBlob(resolve, "image/png"),
         );
       } else if (formatId === "gif") {
-        blob = await this.#exportGif(sprite);
+        approximated = sprite.palette.length > GIF_MAX_COLORS;
+        blob = approximated
+          ? await this.#exportQuantizedGif(sprite)
+          : await this.#exportGif(sprite);
       } else if (formatId === "apng") {
         blob = await this.#exportApng(sprite);
       } else {
@@ -542,7 +552,7 @@ class ExportModal extends HTMLElement {
       this.dispatchEvent(
         new CustomEvent("export", {
           bubbles: true,
-          detail: { blob, filename },
+          detail: { blob, filename, approximated },
         }),
       );
       this.#onClose();
@@ -564,6 +574,28 @@ class ExportModal extends HTMLElement {
   // }
 
   async #exportGif(sprite) {
+    const { GIFEncoder } = await import("/vendor/gifenc.js");
+    const palette = toGifColorTable(sprite.palette);
+    const gif = GIFEncoder();
+    for (const frame of sprite.frames) {
+      gif.writeFrame(
+        Uint8Array.from(frame.pixels),
+        sprite.width,
+        sprite.height,
+        {
+          palette,
+          delay: exportDelayMsForGif(frameDelayOrDefault(frame)),
+          transparent: true,
+          transparentIndex: TRANSPARENT,
+        },
+      );
+    }
+    gif.finish();
+    return new Blob([gif.bytes()], { type: "image/gif" });
+  }
+
+  /** For migrated sprites with more colors than a GIF color table can hold. */
+  async #exportQuantizedGif(sprite) {
     const { GIFEncoder, quantize, applyPalette } =
       await import("/vendor/gifenc.js");
     const w = sprite.width;
@@ -629,7 +661,7 @@ class ExportModal extends HTMLElement {
   }
 
   /**
-   * @param {{ width: number; height: number; frames: { delay?: number; pixels: (number|null)[] }[] } | null} sprite
+   * @param {{ width: number; height: number; palette: (number|null)[]; frames: { delay?: number; pixels: number[] }[] } | null} sprite
    */
   showModal(sprite) {
     this.#sprite = sprite ?? null;

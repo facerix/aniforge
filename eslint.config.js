@@ -67,6 +67,7 @@ module.exports = [
         Error: "readonly",
         RegExp: "readonly",
         Blob: "readonly",
+        ImageData: "readonly",
         Uint8Array: "readonly",
       },
     },
