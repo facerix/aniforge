@@ -1,6 +1,6 @@
 /**
  * Vendor GIF and PNG/APNG libs from node_modules into /vendor for offline use.
- * Run via: npm run vendor (or automatically on postinstall)
+ * Run via: pnpm vendor (or automatically on postinstall)
  */
 import { buildSync } from "esbuild";
 import { cpSync, mkdirSync, existsSync } from "node:fs";
@@ -17,7 +17,7 @@ mkdirSync(vendorDir, { recursive: true });
 const gifencSrc = join(root, "node_modules", "gifenc", "dist", "gifenc.esm.js");
 const gifencDest = join(vendorDir, "gifenc.js");
 if (!existsSync(gifencSrc)) {
-  console.error("vendor: gifenc not found. Run npm install first.");
+  console.error("vendor: gifenc not found. Run pnpm install first.");
   process.exit(1);
 }
 cpSync(gifencSrc, gifencDest);
@@ -26,7 +26,7 @@ console.log("vendor: copied gifenc.js");
 // Bundle upng-js (CJS + pako) to ESM
 const upngEntry = join(root, "node_modules", "upng-js", "UPNG.js");
 if (!existsSync(upngEntry)) {
-  console.error("vendor: upng-js not found. Run npm install first.");
+  console.error("vendor: upng-js not found. Run pnpm install first.");
   process.exit(1);
 }
 buildSync({

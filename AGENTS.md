@@ -87,7 +87,7 @@ el.dataset.id = "456";
 
 **Adding an item:** Create object → `DataStore.addItem()` → listen for "change" to re-render.
 
-**Adding a module:** Add it to `getCoreResources()` in `sw-core.js`; `npm test` fails if it is missing.
+**Adding a module:** Add it to `getCoreResources()` in `sw-core.js`. `pnpm test` fails if it is missing.
 
 **Service Worker:** Automatically detects dev mode via `isDevelopmentMode()` in `domUtils.js`.
 
@@ -100,7 +100,7 @@ el.dataset.id = "456";
 
 ## Testing
 
-Run `npm test` for `src/` logic (`tests/*.test.mjs`).
+Run `pnpm test` for `src/` logic (`tests/*.test.mjs`).
 
 Use @Browser at `http://localhost:8080` (assume server is already running). Verify UI, interactions, console, service worker.
 
@@ -108,4 +108,4 @@ Use @Browser at `http://localhost:8080` (assume server is already running). Veri
 
 **Before:** Offline support? DataStore? Using `h()`?
 
-**After:** `npm run format` → `npm run lint` → fix lint → `npm test` → test in browser
+**After:** `pnpm format` → `pnpm lint` → fix lint → `pnpm test` → test in browser
