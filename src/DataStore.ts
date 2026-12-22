@@ -15,23 +15,23 @@ import {
 import { deserializeSprite, serializeSprite } from "./spriteCodec.js";
 import { UndoStack } from "./UndoStack.js";
 
-/* SpriteFrame data structure:
-{
-  delay: number; // ms; how long this frame is shown in preview/export
-  pixels: number[]; // width*height palette indexes; 0 = transparent
-}
-*/
+import type { Sprite, SpriteFrame, SpriteSnapshot } from "./spriteTypes.js";
 
-/* Sprite data structure:
-{
-  id: string;
-  width: number;
-  height: number;
-  frameCount: number;
-  palette: [null, ...number[]]; // packed RGB; length never changes
-  frames: SpriteFrame[];
+type ChangeType = "init" | "update" | "add" | "load" | "delete";
+type AffectedRecord = "*" | "currentSprite" | "spriteHistory";
+
+export interface DataStoreChangeDetail {
+  currentSprite: Sprite | null;
+  spriteHistory: readonly Sprite[];
+  changeType: ChangeType;
+  affectedRecords: readonly AffectedRecord[];
+  focusFrame?: number | null;
 }
-*/
+
+interface DataStoreEventMap {
+  change: CustomEvent<DataStoreChangeDetail>;
+  undostatechange: CustomEvent;
+}
 
 /* Undo snapshots share frames and palettes with the sprite. Never change a frame,
 its pixels, or a palette in place; replace it, inside #edit().
@@ -55,15 +55,15 @@ const SPRITE_DIM_MAX = 256;
 
 /**
  * Copy pixels from one rectangle into another (top-left aligned); new cells are transparent.
- * @param {number} oldW
- * @param {number} oldH
- * @param {number} newW
- * @param {number} newH
- * @param {number[]} pixels
- * @returns {number[]}
  */
-function resizePixelGrid(oldW, oldH, newW, newH, pixels) {
-  const next = new Array(newW * newH).fill(TRANSPARENT);
+function resizePixelGrid(
+  oldW: number,
+  oldH: number,
+  newW: number,
+  newH: number,
+  pixels: readonly number[],
+) {
+  const next = new Array<number>(newW * newH).fill(TRANSPARENT);
   const copyW = Math.min(oldW, newW);
   const copyH = Math.min(oldH, newH);
   for (let y = 0; y < copyH; y++) {
@@ -76,7 +76,7 @@ function resizePixelGrid(oldW, oldH, newW, newH, pixels) {
   return next;
 }
 
-function clampSpriteDimension(n) {
+function clampSpriteDimension(n: number) {
   const v = Math.round(Number(n));
   if (!Number.isFinite(v)) {
     return SPRITE_DIM_MIN;
@@ -84,8 +84,8 @@ function clampSpriteDimension(n) {
   return Math.min(SPRITE_DIM_MAX, Math.max(SPRITE_DIM_MIN, v));
 }
 
-function createDefaultSprite(width = 16, height = 16, frameCount = 1) {
-  const pixels = new Array(width * height).fill(TRANSPARENT);
+function createDefaultSprite(width = 16, height = 16, frameCount = 1): Sprite {
+  const pixels = new Array<number>(width * height).fill(TRANSPARENT);
 
   const frames = [];
   for (let i = 0; i < frameCount; i++) {
@@ -106,23 +106,22 @@ function createDefaultSprite(width = 16, height = 16, frameCount = 1) {
 }
 
 /** Stored value from the v2 key, else the v1 key, else undefined. */
-function readStored(key, v1Key) {
+function readStored(key: string, v1Key: string): unknown {
   const { localStorage } = window;
   const json = localStorage.getItem(key) ?? localStorage.getItem(v1Key);
   return json === null ? undefined : JSON.parse(json);
 }
 
-function isStored(key) {
+function isStored(key: string) {
   return window.localStorage.getItem(key) !== null;
 }
 
-function parseSprite(data) {
+function parseSprite(data: unknown): Sprite {
   const sprite = deserializeSprite(data);
-  sprite.id ||= v4WithTimestamp();
-  return sprite;
+  return { ...sprite, id: sprite.id || v4WithTimestamp() };
 }
 
-function parseHistory(data) {
+function parseHistory(data: unknown) {
   if (!Array.isArray(data)) {
     throw new TypeError("Sprite history must be a list");
   }
@@ -130,25 +129,30 @@ function parseHistory(data) {
 }
 
 /** Cheap copy of everything undo restores. Shares frames and the palette. */
-function takeSnapshot({ width, height, palette, frames }) {
+function takeSnapshot({
+  width,
+  height,
+  palette,
+  frames,
+}: SpriteSnapshot): SpriteSnapshot {
   return { width, height, palette, frames: [...frames] };
 }
 
-function sameList(a, b) {
+function sameList<T>(a: readonly T[], b: readonly T[]) {
   return (
     a === b || (a.length === b.length && a.every((value, i) => value === b[i]))
   );
 }
 
-function sameFrame(a, b) {
+function sameFrame(a: SpriteFrame, b: SpriteFrame) {
   return a === b || (a.delay === b.delay && sameList(a.pixels, b.pixels));
 }
 
-function sameSize(a, b) {
+function sameSize(a: SpriteSnapshot, b: SpriteSnapshot) {
   return a.width === b.width && a.height === b.height;
 }
 
-function sameSnapshot(a, b) {
+function sameSnapshot(a: SpriteSnapshot, b: SpriteSnapshot) {
   return (
     sameSize(a, b) &&
     sameList(a.palette, b.palette) &&
@@ -161,7 +165,7 @@ function sameSnapshot(a, b) {
  * Frame to show after going from one snapshot to another, or null to stay put.
  * Unchanged frames are shared, so comparing references is enough.
  */
-function changedFrameIndex(from, to) {
+function changedFrameIndex(from: SpriteSnapshot, to: SpriteSnapshot) {
   if (!sameSize(from, to)) return null;
   const last = to.frames.length - 1;
   const index = to.frames.findIndex((frame, i) => frame !== from.frames[i]);
@@ -169,17 +173,25 @@ function changedFrameIndex(from, to) {
   return from.frames.length > to.frames.length ? last : null;
 }
 
-let instance;
+let instance: DataStore | undefined;
 class DataStore extends EventTarget {
-  #currentSprite = null;
-  #spriteHistory = [];
+  declare addEventListener: {
+    <K extends keyof DataStoreEventMap>(
+      type: K,
+      listener: (event: DataStoreEventMap[K]) => void,
+      options?: AddEventListenerOptions | boolean,
+    ): void;
+  } & EventTarget["addEventListener"];
+
+  #currentSprite: Sprite | null = null;
+  #spriteHistory: Sprite[] = [];
   /** False until init() succeeds, so unreadable data is never overwritten. */
   #ready = false;
   /** True while changes from setPixel, undo or redo are not in localStorage. */
   #unsavedPixels = false;
-  #undoStack = new UndoStack();
+  #undoStack = new UndoStack<SpriteSnapshot>();
   /** Snapshot from beginEdit(); null when no edit is open. */
-  #openEdit = null;
+  #openEdit: SpriteSnapshot | null = null;
 
   constructor() {
     if (instance) {
@@ -224,14 +236,19 @@ class DataStore extends EventTarget {
     }
   }
 
-  #writeCurrentSprite(sprite) {
+  #requireCurrentSprite(): Sprite {
+    if (!this.#currentSprite) throw new Error("No current sprite");
+    return this.#currentSprite;
+  }
+
+  #writeCurrentSprite(sprite: Sprite) {
     window.localStorage.setItem(
       STORAGE_KEY_CURRENT,
       JSON.stringify(serializeSprite(sprite)),
     );
   }
 
-  #writeHistory(sprites) {
+  #writeHistory(sprites: readonly Sprite[]) {
     window.localStorage.setItem(
       STORAGE_KEY_HISTORY,
       JSON.stringify(sprites.map(serializeSprite)),
@@ -240,7 +257,7 @@ class DataStore extends EventTarget {
 
   #saveCurrentSprite() {
     this.#assertReady();
-    this.#writeCurrentSprite(this.#currentSprite);
+    this.#writeCurrentSprite(this.#requireCurrentSprite());
     this.#unsavedPixels = false;
   }
 
@@ -272,7 +289,7 @@ class DataStore extends EventTarget {
     if (this.#openEdit) {
       throw new Error("An edit is already open");
     }
-    this.#openEdit = takeSnapshot(this.#currentSprite);
+    this.#openEdit = takeSnapshot(this.#requireCurrentSprite());
   }
 
   /** Close the edit, then save. If saving throws, it can still be undone. */
@@ -289,20 +306,19 @@ class DataStore extends EventTarget {
   /**
    * Every change to the current sprite goes through here to be undoable. Joins
    * the open edit, if any. `change` must validate before it changes anything.
-   * @param {() => void} change
    */
-  #edit(change) {
+  #edit(change: () => void) {
     if (this.#openEdit) {
       change();
       return;
     }
-    const before = takeSnapshot(this.#currentSprite);
+    const before = takeSnapshot(this.#requireCurrentSprite());
     change();
     this.#recordEdit(before);
   }
 
-  #recordEdit(before) {
-    if (sameSnapshot(before, this.#currentSprite)) {
+  #recordEdit(before: SpriteSnapshot) {
+    if (sameSnapshot(before, this.#requireCurrentSprite())) {
       // Go back to the shared frames, which changedFrameIndex() relies on.
       this.#restore(before);
       return;
@@ -314,8 +330,8 @@ class DataStore extends EventTarget {
   /**
    * Keeps the sprite object: after loadFromHistory() it is also a history row.
    */
-  #restore({ width, height, palette, frames }) {
-    Object.assign(this.#currentSprite, {
+  #restore({ width, height, palette, frames }: SpriteSnapshot) {
+    Object.assign(this.#requireCurrentSprite(), {
       width,
       height,
       palette,
@@ -343,9 +359,10 @@ class DataStore extends EventTarget {
   }
 
   /** @param {"undo" | "redo"} direction */
-  #step(direction) {
-    const from = takeSnapshot(this.#currentSprite);
+  #step(direction: "undo" | "redo") {
+    const from = takeSnapshot(this.#requireCurrentSprite());
     const to = this.#undoStack[direction](from);
+    if (!to) return false;
     this.#restore(to);
     this.#unsavedPixels = true;
     this.#emitUndoStateChange();
@@ -373,8 +390,12 @@ class DataStore extends EventTarget {
     this.dispatchEvent(new CustomEvent("undostatechange"));
   }
 
-  #emitChangeEvent(changeType, affectedRecords, extra = {}) {
-    const changeEvent = new CustomEvent("change", {
+  #emitChangeEvent(
+    changeType: ChangeType,
+    affectedRecords: AffectedRecord[],
+    extra: Pick<DataStoreChangeDetail, "focusFrame"> = {},
+  ) {
+    const changeEvent = new CustomEvent<DataStoreChangeDetail>("change", {
       detail: {
         currentSprite: this.#currentSprite,
         spriteHistory: this.#spriteHistory,
@@ -386,11 +407,11 @@ class DataStore extends EventTarget {
     this.dispatchEvent(changeEvent);
   }
 
-  get currentSprite() {
+  get currentSprite(): Sprite | null {
     return this.#currentSprite;
   }
 
-  set currentSprite(sprite) {
+  set currentSprite(sprite: Sprite) {
     this.#assertReady();
     this.#assertNoOpenEdit();
     if (!sprite.id) {
@@ -409,12 +430,11 @@ class DataStore extends EventTarget {
 
   /**
    * Recolor every pixel that uses a palette slot.
-   * @param {number} index
-   * @param {number} rgb packed RGB
    */
-  setPaletteColor(index, rgb) {
+  setPaletteColor(index: number, rgb: number) {
     this.#assertReady();
-    const { palette } = this.#currentSprite;
+    const sprite = this.#requireCurrentSprite();
+    const { palette } = sprite;
     assertColorSlot(palette, index);
     if (!Number.isInteger(rgb) || rgb < 0 || rgb > 0xffffff) {
       throw new RangeError(`Invalid color: ${rgb}`);
@@ -423,15 +443,15 @@ class DataStore extends EventTarget {
       return;
     }
     this.#edit(() => {
-      this.#currentSprite.palette = palette.map((old, i) =>
-        i === index ? rgb : old,
-      );
+      const [, ...colors] = palette;
+      colors[index - 1] = rgb;
+      sprite.palette = [null, ...colors];
     });
     this.#saveCurrentSprite();
     this.#emitChangeEvent("update", ["currentSprite"]);
   }
 
-  get spriteHistory() {
+  get spriteHistory(): readonly Sprite[] {
     return this.#spriteHistory;
   }
 
@@ -445,23 +465,21 @@ class DataStore extends EventTarget {
 
   /**
    * Resize the sprite and all frames; pixel data is preserved top-left, new area is transparent.
-   * @param {number} newWidth
-   * @param {number} newHeight
    */
-  resizeSprite(newWidth, newHeight) {
-    if (!this.#currentSprite) {
+  resizeSprite(newWidth: number, newHeight: number) {
+    const sprite = this.#currentSprite;
+    if (!sprite) {
       return;
     }
     const newW = clampSpriteDimension(newWidth);
     const newH = clampSpriteDimension(newHeight);
-    const oldW = this.#currentSprite.width;
-    const oldH = this.#currentSprite.height;
+    const oldW = sprite.width;
+    const oldH = sprite.height;
     if (newW === oldW && newH === oldH) {
       return;
     }
 
     this.#edit(() => {
-      const sprite = this.#currentSprite;
       sprite.frames = sprite.frames.map((frame) => ({
         ...frame,
         pixels: resizePixelGrid(oldW, oldH, newW, newH, frame.pixels),
@@ -477,7 +495,7 @@ class DataStore extends EventTarget {
     return this.#currentSprite?.frameCount ?? 1;
   }
 
-  get frames() {
+  get frames(): readonly SpriteFrame[] {
     return this.#currentSprite?.frames ?? [];
   }
 
@@ -489,22 +507,22 @@ class DataStore extends EventTarget {
     );
   }
 
-  getFrame(index) {
+  getFrame(index: number) {
     return this.#currentSprite?.frames?.[index] ?? null;
   }
 
-  #requireFrame(index) {
+  #requireFrame(index: number) {
     this.#assertReady();
-    const frame = this.#currentSprite.frames[index];
+    const frame = this.#requireCurrentSprite().frames[index];
     if (!frame) {
       throw new RangeError(`No frame at index ${index}`);
     }
     return frame;
   }
 
-  setFrame(index, image) {
+  setFrame(index: number, image: Partial<SpriteFrame>) {
     const prev = this.#requireFrame(index);
-    const { width, height, palette, frames } = this.#currentSprite;
+    const { width, height, palette, frames } = this.#requireCurrentSprite();
     const pixels = image.pixels ?? prev.pixels;
     if (pixels.length !== width * height) {
       throw new RangeError(
@@ -523,12 +541,11 @@ class DataStore extends EventTarget {
   }
 
   /**
-   * @param {number} index
-   * @param {unknown} valueMs
    */
-  setFrameDelay(index, valueMs) {
-    const frame = this.#currentSprite?.frames?.[index];
-    if (!frame) {
+  setFrameDelay(index: number, valueMs: unknown) {
+    const sprite = this.#currentSprite;
+    const frame = sprite?.frames[index];
+    if (!sprite || !frame) {
       return;
     }
     const delay = clampStoredFrameDelayMs(valueMs);
@@ -536,15 +553,16 @@ class DataStore extends EventTarget {
       return;
     }
     this.#edit(() => {
-      this.#currentSprite.frames[index] = { ...frame, delay };
+      sprite.frames[index] = { ...frame, delay };
     });
     this.#saveCurrentSprite();
     this.#emitChangeEvent("update", ["currentSprite"]);
   }
 
   addFrame(index = -1) {
-    if (this.#currentSprite) {
-      const { frames } = this.#currentSprite;
+    const sprite = this.#currentSprite;
+    if (sprite) {
+      const { frames } = sprite;
       const ref =
         index === -1
           ? frames[frames.length - 1]
@@ -554,9 +572,9 @@ class DataStore extends EventTarget {
       );
       const newFrame = {
         delay,
-        pixels: new Array(
-          this.#currentSprite.width * this.#currentSprite.height,
-        ).fill(TRANSPARENT),
+        pixels: new Array<number>(sprite.width * sprite.height).fill(
+          TRANSPARENT,
+        ),
       };
       this.#edit(() => {
         if (index === -1) {
@@ -564,31 +582,31 @@ class DataStore extends EventTarget {
         } else {
           frames.splice(index, 0, newFrame);
         }
-        this.#currentSprite.frameCount = frames.length;
+        sprite.frameCount = frames.length;
       });
       this.#saveCurrentSprite();
       this.#emitChangeEvent("update", ["currentSprite"]);
     }
   }
 
-  deleteFrame(index) {
+  deleteFrame(index: number) {
+    const sprite = this.#currentSprite;
     if (
-      this.#currentSprite &&
-      this.#currentSprite.frames.length > 1 &&
+      sprite &&
+      sprite.frames.length > 1 &&
       index >= 0 &&
-      index < this.#currentSprite.frames.length
+      index < sprite.frames.length
     ) {
       this.#edit(() => {
-        const { frames } = this.#currentSprite;
-        frames.splice(index, 1);
-        this.#currentSprite.frameCount = frames.length;
+        sprite.frames.splice(index, 1);
+        sprite.frameCount = sprite.frames.length;
       });
       this.#saveCurrentSprite();
       this.#emitChangeEvent("update", ["currentSprite"]);
     }
   }
 
-  getPixel(frameIndex, pixelIndex) {
+  getPixel(frameIndex: number, pixelIndex: number) {
     return (
       this.#currentSprite?.frames?.[frameIndex]?.pixels?.[pixelIndex] ??
       TRANSPARENT
@@ -596,20 +614,21 @@ class DataStore extends EventTarget {
   }
 
   /** Does not save, because a stroke sets many pixels; call commitEdit() or flush() after it. */
-  setPixel(frameIndex, pixelIndex, pixel) {
+  setPixel(frameIndex: number, pixelIndex: number, pixel: number) {
     const frame = this.#requireFrame(frameIndex);
     const { pixels } = frame;
     if (pixels[pixelIndex] === undefined) {
       throw new RangeError(`No pixel at index ${pixelIndex}`);
     }
-    assertPixel(pixel, this.#currentSprite.palette.length);
+    const sprite = this.#requireCurrentSprite();
+    assertPixel(pixel, sprite.palette.length);
     if (pixels[pixelIndex] === pixel) {
       return;
     }
     this.#edit(() => {
       const nextPixels = pixels.slice();
       nextPixels[pixelIndex] = pixel;
-      this.#currentSprite.frames[frameIndex] = { ...frame, pixels: nextPixels };
+      sprite.frames[frameIndex] = { ...frame, pixels: nextPixels };
     });
     this.#unsavedPixels = true;
     this.#emitChangeEvent("update", ["currentSprite"]);
@@ -617,7 +636,7 @@ class DataStore extends EventTarget {
 
   saveToHistory() {
     if (!this.currentSpriteIsEmpty) {
-      const copy = JSON.parse(JSON.stringify(this.#currentSprite));
+      const copy = structuredClone(this.#requireCurrentSprite());
       if (!copy.id) {
         copy.id = v4WithTimestamp();
       }
@@ -627,7 +646,7 @@ class DataStore extends EventTarget {
     }
   }
 
-  loadFromHistory(id) {
+  loadFromHistory(id: string) {
     // Already the active sprite: history[0] and currentSprite share one object
     // after a prior load. Re-"loading" would push a clone then the same object,
     // duplicating the top history row.
@@ -657,7 +676,7 @@ class DataStore extends EventTarget {
       !this.currentSpriteIsEmpty &&
       !this.#spriteHistory.includes(this.#currentSprite)
     ) {
-      const copy = JSON.parse(JSON.stringify(this.#currentSprite));
+      const copy = structuredClone(this.#currentSprite);
       if (!copy.id) {
         copy.id = v4WithTimestamp();
       }
@@ -675,7 +694,7 @@ class DataStore extends EventTarget {
     this.#emitChangeEvent("load", ["currentSprite", "spriteHistory"]);
   }
 
-  deleteFromHistory(index) {
+  deleteFromHistory(index: number) {
     if (index >= 0 && index < this.#spriteHistory.length) {
       this.#spriteHistory.splice(index, 1);
       this.#saveHistory();
@@ -683,7 +702,7 @@ class DataStore extends EventTarget {
     }
   }
 
-  deleteFromHistoryById(id) {
+  deleteFromHistoryById(id: string) {
     const index = this.#spriteHistory.findIndex((sprite) => sprite.id === id);
     if (index !== -1) {
       this.#spriteHistory.splice(index, 1);
@@ -709,7 +728,7 @@ class DataStore extends EventTarget {
   }
 
   /** Throws if the JSON is not a readable sprite. */
-  import(jsonData) {
+  import(jsonData: string) {
     this.#assertReady();
     this.#assertNoOpenEdit();
     this.#currentSprite = parseSprite(JSON.parse(jsonData));
@@ -719,7 +738,7 @@ class DataStore extends EventTarget {
   }
 
   export() {
-    return JSON.stringify(serializeSprite(this.#currentSprite));
+    return JSON.stringify(serializeSprite(this.#requireCurrentSprite()));
   }
 }
 

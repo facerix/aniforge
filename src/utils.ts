@@ -1,7 +1,7 @@
-function rgbToHex(packed) {
+function rgbToHex(packed: number) {
   return "#" + packed.toString(16).padStart(6, "0");
 }
-function hexToRgb(hex) {
+function hexToRgb(hex: string) {
   return parseInt(hex.slice(1), 16);
 }
 

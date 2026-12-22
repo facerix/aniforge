@@ -8,11 +8,7 @@ export const DEFAULT_FRAME_DELAY_MS = Math.round(1000 / 12);
 const MIN_STORED_MS = 1;
 const MAX_STORED_MS = 3_600_000;
 
-/**
- * @param {unknown} ms
- * @returns {number}
- */
-export function clampStoredFrameDelayMs(ms) {
+export function clampStoredFrameDelayMs(ms: unknown) {
   const n = Math.round(Number(ms));
   if (!Number.isFinite(n)) {
     return DEFAULT_FRAME_DELAY_MS;
@@ -22,12 +18,11 @@ export function clampStoredFrameDelayMs(ms) {
 
 /**
  * Ensures every frame has `delay` and removes deprecated sprite-level `fps`.
- * @param {{ fps?: number; frames: { delay?: number }[] } | null | undefined} sprite
  */
-export function migrateSpriteTiming(sprite) {
-  if (!sprite || !Array.isArray(sprite.frames)) {
-    return sprite;
-  }
+export function migrateSpriteTiming<T extends { delay?: unknown }>(sprite: {
+  fps?: unknown;
+  frames: T[];
+}): asserts sprite is typeof sprite & { frames: (T & { delay: number })[] } {
   const legacyFps =
     typeof sprite.fps === "number" &&
     Number.isFinite(sprite.fps) &&
@@ -45,16 +40,13 @@ export function migrateSpriteTiming(sprite) {
     frame.delay = clampStoredFrameDelayMs(d);
   }
   delete sprite.fps;
-  return sprite;
 }
 
 /**
  * GIF stores delay in centiseconds; gifenc accepts ms and uses round(ms / 10).
  * Quantize to a positive multiple of 10 ms so file timing matches intent.
- * @param {number} delayMs
- * @returns {number}
  */
-export function exportDelayMsForGif(delayMs) {
+export function exportDelayMsForGif(delayMs: number) {
   const base = clampStoredFrameDelayMs(delayMs);
   const centiseconds = Math.max(1, Math.round(base / 10));
   return centiseconds * 10;
@@ -62,17 +54,13 @@ export function exportDelayMsForGif(delayMs) {
 
 /**
  * UPNG APNG fcTL uses delay numerator as ushort with denominator 1000 (ms).
- * @param {number} delayMs
- * @returns {number}
  */
-export function exportDelayMsForApng(delayMs) {
+export function exportDelayMsForApng(delayMs: number) {
   return Math.min(65535, clampStoredFrameDelayMs(delayMs));
 }
 
-/**
- * @param {{ delay?: number } | null | undefined} frame
- * @returns {number}
- */
-export function frameDelayOrDefault(frame) {
+export function frameDelayOrDefault(
+  frame: { delay?: number } | null | undefined,
+) {
   return clampStoredFrameDelayMs(frame?.delay ?? DEFAULT_FRAME_DELAY_MS);
 }

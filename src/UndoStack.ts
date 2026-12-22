@@ -1,14 +1,13 @@
 /**
  * Undo and redo states, newest last. Knows nothing about what a state is; the
  * caller must never change one after handing it over.
- * @template T
  */
-export class UndoStack {
+export class UndoStack<T> {
   #limit;
-  /** @type {T[]} */
-  #past = [];
-  /** @type {T[]} */
-  #future = [];
+
+  #past: T[] = [];
+
+  #future: T[] = [];
 
   constructor(limit = 100) {
     this.#limit = limit;
@@ -23,30 +22,26 @@ export class UndoStack {
   }
 
   /** Record the state from before an edit. Discards redo. */
-  push(before) {
+  push(before: T) {
     this.#past.push(before);
     if (this.#past.length > this.#limit) this.#past.shift();
     this.#future = [];
   }
 
   /**
-   * @param {T} current
-   * @returns {T | null} the state to restore, or null if there is none
    */
-  undo(current) {
+  undo(current: T) {
     if (!this.canUndo) return null;
     this.#future.push(current);
-    return this.#past.pop();
+    return this.#past.pop() ?? null;
   }
 
   /**
-   * @param {T} current
-   * @returns {T | null} the state to restore, or null if there is none
    */
-  redo(current) {
+  redo(current: T) {
     if (!this.canRedo) return null;
     this.#past.push(current);
-    return this.#future.pop();
+    return this.#future.pop() ?? null;
   }
 
   clear() {

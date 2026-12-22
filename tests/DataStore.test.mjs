@@ -1,6 +1,6 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_PALETTE } from "../src/palette.js";
+import { DEFAULT_PALETTE } from "../dist/src/palette.js";
 
 const CURRENT_V1 = "currentSprite";
 const HISTORY_V1 = "spriteHistory";
@@ -27,7 +27,8 @@ beforeEach(() => {
 
 /** DataStore is a singleton per module, so each test loads its own copy. */
 async function freshStore() {
-  return (await import(`../src/DataStore.js?copy=${moduleCount++}`)).default;
+  return (await import(`../dist/src/DataStore.js?copy=${moduleCount++}`))
+    .default;
 }
 
 async function readyStore() {

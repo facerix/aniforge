@@ -13,14 +13,18 @@ import {
   DEFAULT_FRAME_DELAY_MS,
   migrateSpriteTiming,
 } from "./frameTiming.js";
-import {
-  assertPixel,
-  buildPaletteFromRgbFrames,
-  TRANSPARENT,
-} from "./palette.js";
+import { assertPixel, buildPaletteFromRgbFrames } from "./palette.js";
 import { hexToRgb, rgbToHex } from "./utils.js";
 
+import type { DecodedSprite, Palette, Sprite } from "./spriteTypes.js";
+
 const FORMAT_VERSION = 2;
+type StoredRecord = Record<string, unknown>;
+type StoredSprite = StoredRecord & {
+  width: number;
+  height: number;
+  frames: unknown[];
+};
 
 /** The first 36 match verminslayer. */
 const SYMBOLS =
@@ -31,7 +35,7 @@ const EXTENDED_END = 0xd800;
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
-function pixelToSymbol(pixel) {
+function pixelToSymbol(pixel: number) {
   if (pixel < SYMBOLS.length) {
     return SYMBOLS[pixel];
   }
@@ -42,21 +46,19 @@ function pixelToSymbol(pixel) {
   return String.fromCharCode(code);
 }
 
-function symbolToPixel(symbol) {
+function symbolToPixel(symbol: string) {
   const code = symbol.charCodeAt(0);
   return code >= EXTENDED_START && code < EXTENDED_END
     ? code - EXTENDED_START + SYMBOLS.length
     : SYMBOLS.indexOf(symbol);
 }
 
-/**
- * @param {number[]} pixels
- * @param {number} width
- * @param {number} height
- * @param {number} paletteLength
- * @returns {string[]}
- */
-export function pixelsToRows(pixels, width, height, paletteLength) {
+export function pixelsToRows(
+  pixels: readonly number[],
+  width: number,
+  height: number,
+  paletteLength: number,
+) {
   if (pixels.length !== width * height) {
     throw new RangeError(
       `Expected ${width * height} pixels, got ${pixels.length}`,
@@ -73,14 +75,12 @@ export function pixelsToRows(pixels, width, height, paletteLength) {
   });
 }
 
-/**
- * @param {string[]} rows
- * @param {number} width
- * @param {number} height
- * @param {number} paletteLength
- * @returns {number[]}
- */
-export function rowsToPixels(rows, width, height, paletteLength) {
+export function rowsToPixels(
+  rows: unknown,
+  width: number,
+  height: number,
+  paletteLength: number,
+) {
   if (!Array.isArray(rows) || rows.length !== height) {
     throw new RangeError(`Expected ${height} pixel rows`);
   }
@@ -100,45 +100,53 @@ export function rowsToPixels(rows, width, height, paletteLength) {
   return pixels;
 }
 
-function parseColor(value) {
+function parseColor(value: unknown) {
   if (typeof value !== "string" || !HEX_COLOR.test(value)) {
     throw new TypeError(`Invalid color: ${JSON.stringify(value)}`);
   }
   return hexToRgb(value);
 }
 
-function encodePalette(palette) {
-  return palette.map((rgb, i) => (i === TRANSPARENT ? null : rgbToHex(rgb)));
+function encodePalette([, ...colors]: Palette): [null, ...string[]] {
+  return [null, ...colors.map(rgbToHex)];
 }
 
-function decodePalette(palette) {
+function decodePalette(palette: unknown): Palette {
   if (!Array.isArray(palette) || palette.length < 2 || palette[0] !== null) {
     throw new TypeError("Palette must be null followed by colors");
   }
   return [null, ...palette.slice(1).map(parseColor)];
 }
 
-function assertObject(value, name) {
+function assertObject(
+  value: unknown,
+  name: string,
+): asserts value is StoredRecord {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError(`${name} must be an object`);
   }
 }
 
-function assertDimensions({ width, height }) {
+function assertDimensions(
+  data: StoredRecord,
+): asserts data is StoredRecord & { width: number; height: number } {
+  const { width, height } = data;
   for (const size of [width, height]) {
-    if (!Number.isInteger(size) || size < 1) {
+    if (typeof size !== "number" || !Number.isInteger(size) || size < 1) {
       throw new RangeError(`Invalid sprite size: ${width} x ${height}`);
     }
   }
 }
 
-function assertFrames(frames) {
-  if (!Array.isArray(frames) || frames.length === 0) {
+function assertFrames(
+  data: StoredRecord,
+): asserts data is StoredRecord & { frames: unknown[] } {
+  if (!Array.isArray(data.frames) || data.frames.length === 0) {
     throw new TypeError("Sprite must have at least one frame");
   }
 }
 
-export function serializeSprite(sprite) {
+export function serializeSprite(sprite: Sprite) {
   const { id, width, height, palette, frames } = sprite;
   return {
     formatVersion: FORMAT_VERSION,
@@ -158,7 +166,7 @@ export function serializeSprite(sprite) {
  * v1 accepted pasted frames of any size. It drew them at the sprite's width and
  * clipped the rest, so do the same here.
  */
-function fitV1Pixels(pixels, size) {
+function fitV1Pixels(pixels: (number | null)[], size: number) {
   if (pixels.length === size) {
     return pixels;
   }
@@ -168,15 +176,23 @@ function fitV1Pixels(pixels, size) {
   return Array.from({ length: size }, (_, i) => pixels[i] ?? null);
 }
 
-function migrateV1(sprite) {
+function migrateV1(sprite: StoredSprite) {
   const { id, fps, width, height, frames } = sprite;
-  const rgbFrames = frames.map((frame) => ({
-    delay: frame.delay,
-    pixels: fitV1Pixels(
-      frame.pixels.map((pixel) => (pixel === 0 ? null : parseColor(pixel))),
-      width * height,
-    ),
-  }));
+  const rgbFrames = frames.map((frame) => {
+    assertObject(frame, "Frame");
+    if (!Array.isArray(frame.pixels)) {
+      throw new TypeError("Frame pixels must be an array");
+    }
+    return {
+      delay: frame.delay,
+      pixels: fitV1Pixels(
+        frame.pixels.map((pixel: unknown) =>
+          pixel === 0 ? null : parseColor(pixel),
+        ),
+        width * height,
+      ),
+    };
+  });
   const palette = buildPaletteFromRgbFrames(rgbFrames);
   const slots = new Map(palette.map((rgb, i) => [rgb, i]));
   return {
@@ -188,12 +204,12 @@ function migrateV1(sprite) {
     palette,
     frames: rgbFrames.map(({ delay, pixels }) => ({
       delay,
-      pixels: pixels.map((rgb) => slots.get(rgb)),
+      pixels: pixels.map((rgb) => slots.get(rgb)!),
     })),
   };
 }
 
-function decodeV2(sprite) {
+function decodeV2(sprite: StoredSprite) {
   const { id, width, height, frameCount, frames } = sprite;
   if (frameCount !== frames.length) {
     throw new RangeError(`Expected ${frameCount} frames, got ${frames.length}`);
@@ -205,27 +221,35 @@ function decodeV2(sprite) {
     height,
     frameCount,
     palette,
-    frames: frames.map((frame) => ({
-      delay: frame.delay,
-      pixels: rowsToPixels(frame.rows, width, height, palette.length),
-    })),
+    frames: frames.map((frame) => {
+      assertObject(frame, "Frame");
+      return {
+        delay: frame.delay,
+        pixels: rowsToPixels(frame.rows, width, height, palette.length),
+      };
+    }),
   };
 }
 
 /** Throws on anything it cannot read exactly. */
-export function deserializeSprite(data) {
+export function deserializeSprite(data: unknown): DecodedSprite {
   assertObject(data, "Sprite");
   const isV1 = data.formatVersion === undefined;
   if (!isV1 && data.formatVersion !== FORMAT_VERSION) {
     throw new RangeError(`Unknown sprite format: ${data.formatVersion}`);
   }
   assertDimensions(data);
-  assertFrames(data.frames);
-  return migrateSpriteTiming(isV1 ? migrateV1(data) : decodeV2(data));
+  assertFrames(data);
+  const sprite = isV1 ? migrateV1(data) : decodeV2(data);
+  if (sprite.id != null && typeof sprite.id !== "string") {
+    throw new TypeError("Sprite ID must be a string");
+  }
+  migrateSpriteTiming(sprite);
+  return { ...sprite, id: sprite.id ?? undefined };
 }
 
 /** One frame with everything needed to paste it into another sprite. */
-export function serializeFrame(sprite, frameIndex) {
+export function serializeFrame(sprite: Sprite, frameIndex: number) {
   const { width, height, palette, frames } = serializeSprite(sprite);
   return {
     formatVersion: FORMAT_VERSION,
@@ -237,7 +261,7 @@ export function serializeFrame(sprite, frameIndex) {
   };
 }
 
-export function deserializeFrame(data) {
+export function deserializeFrame(data: unknown) {
   assertObject(data, "Frame");
   if (data.formatVersion !== FORMAT_VERSION) {
     throw new RangeError(`Unknown frame format: ${data.formatVersion}`);

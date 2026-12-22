@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { UndoStack } from "../src/UndoStack.js";
+import { UndoStack } from "../dist/src/UndoStack.js";
 
 test("starts empty", () => {
   const stack = new UndoStack();

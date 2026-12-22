@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const root = new URL("../", import.meta.url);
+const root = new URL("../dist/", import.meta.url);
 
 const readText = (path) => readFileSync(new URL(path, root), "utf8");
 
@@ -60,6 +60,21 @@ test("every listed asset exists", () => {
   const assets = [...loadCacheConfig().getStaticAssets()];
   assert.deepEqual(
     assets.filter((path) => !existsSync(new URL(`.${path}`, root))),
+    [],
+  );
+});
+
+test("build contains everything used for offline startup", () => {
+  const config = loadCacheConfig();
+  const urls = [
+    ...config.getCoreResources(),
+    ...config.getStaticAssets(),
+    "/sw.js",
+    "/sw-dev.js",
+    "/sw-core.js",
+  ];
+  assert.deepEqual(
+    urls.filter((path) => !existsSync(new URL(`.${path}`, root))),
     [],
   );
 });
