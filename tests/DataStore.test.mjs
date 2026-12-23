@@ -426,11 +426,112 @@ test("beginEdit throws before init", async () => {
 const SWAPS = {
   newSprite: (store) => store.newSprite(),
   import: (store) => store.import(JSON.stringify(v1Sprite("i", [0, 0]))),
+  importNewSprite: (store) => store.importNewSprite(importedSprite()),
   loadFromHistory: (store) => store.loadFromHistory("h"),
   "currentSprite setter": (store) => {
     store.currentSprite = JSON.parse(JSON.stringify(store.currentSprite));
   },
 };
+
+const importedSprite = () => ({
+  width: 2,
+  height: 1,
+  frameCount: 1,
+  palette: [null, 0x000000],
+  frames: [{ delay: 83, pixels: [1, 0] }],
+});
+
+test("raster import saves the outgoing sprite and persists a new indexed sprite", async () => {
+  const store = await undoStore();
+  const original = contentOf(store);
+  const originalId = store.currentSprite.id;
+  const imported = importedSprite();
+  const updates = [];
+  store.addEventListener("change", (event) => updates.push(event.detail));
+
+  store.importNewSprite(imported);
+  imported.frames[0].pixels[0] = 0;
+  const current = store.currentSprite;
+  assert.notEqual(current.id, originalId);
+  assert.deepEqual(current.frames[0].pixels, [1, 0]);
+  assert.equal(updates.at(-1).focusFrame, 0);
+  assert.equal(JSON.parse(stored.get(CURRENT_V2)).formatVersion, 2);
+  assert.deepEqual(storedPixelRows(), ["1."]);
+  assert.deepEqual((await readyStore()).currentSprite, current);
+
+  store.loadFromHistory(originalId);
+  assert.deepEqual(contentOf(store), original);
+});
+
+test("raster import from a blank sprite does not add an empty history row", async () => {
+  const store = await readyStore();
+  writes.length = 0;
+  store.importNewSprite(importedSprite());
+  assert.deepEqual(writes, [CURRENT_V2]);
+  assert.deepEqual(store.spriteHistory, []);
+});
+
+test("invalid raster data leaves the editor, undo and storage intact", async () => {
+  const store = await undoStore();
+  store.setFrameDelay(1, 250);
+  const current = store.currentSprite;
+  const badSprite = importedSprite();
+  badSprite.frames[0].pixels[0] = 99;
+  writes.length = 0;
+
+  assert.throws(() => store.importNewSprite(badSprite), /no palette entry/);
+  assert.equal(store.currentSprite, current);
+  assert.equal(store.canUndo, true);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(store.spriteHistory, []);
+});
+
+test("raster import keeps the current sprite and undo if history cannot be saved", async () => {
+  const store = await undoStore();
+  store.setFrameDelay(1, 250);
+  const current = store.currentSprite;
+  const { setItem } = window.localStorage;
+  window.localStorage.setItem = (key, value) => {
+    if (key === HISTORY_V2) throw new Error("quota");
+    setItem(key, value);
+  };
+  writes.length = 0;
+
+  assert.throws(() => store.importNewSprite(importedSprite()), /quota/);
+  assert.equal(store.currentSprite, current);
+  assert.equal(store.canUndo, true);
+  assert.deepEqual(store.spriteHistory, []);
+  assert.deepEqual(writes, []);
+});
+
+test("raster import can retry a failed current-sprite write without duplicating history", async () => {
+  const store = await undoStore();
+  store.setFrameDelay(1, 250);
+  const current = store.currentSprite;
+  const previousStorage = stored.get(CURRENT_V2);
+  const { setItem } = window.localStorage;
+  window.localStorage.setItem = (key, value) => {
+    if (key === CURRENT_V2) throw new Error("quota");
+    setItem(key, value);
+  };
+
+  assert.throws(() => store.importNewSprite(importedSprite()), /quota/);
+  assert.equal(store.currentSprite, current);
+  assert.equal(store.canUndo, true);
+  assert.equal(stored.get(CURRENT_V2), previousStorage);
+
+  window.localStorage.setItem = setItem;
+  store.importNewSprite(importedSprite());
+  assert.deepEqual(
+    store.spriteHistory.map(({ id }) => id),
+    [current.id],
+  );
+  assert.deepEqual(
+    JSON.parse(stored.get(HISTORY_V2)).map(({ id }) => id),
+    [current.id],
+  );
+});
+
 async function swapStore() {
   stored.set(HISTORY_V1, JSON.stringify([v1Sprite("h", ["#00ff00", 0])]));
   return undoStore();

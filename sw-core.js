@@ -31,6 +31,7 @@ const CacheConfig = {
       "/src/frameCanvas.js",
       "/src/frameTiming.js",
       "/src/palette.js",
+      "/src/rasterImport.js",
       "/src/ServiceWorkerManager.js",
       "/src/spriteCodec.js",
       "/src/UndoStack.js",
@@ -47,6 +48,7 @@ const CacheConfig = {
       "/components/UpdateNotification.js",
       "/components/ExportModal.js",
       "/vendor/gifenc.js",
+      "/vendor/gifuct-js.js",
       "/vendor/upng-js.js",
     ];
   },
@@ -66,6 +68,7 @@ const CacheConfig = {
       "/images/copy.svg",
       "/images/eraser.svg",
       "/images/export.svg",
+      "/images/import.svg",
       "/images/minus.svg",
       "/images/new.svg",
       "/images/next.svg",

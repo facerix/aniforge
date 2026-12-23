@@ -13,6 +13,7 @@ import { SpriteEditorTools as TOOLS } from "/components/SpriteEditor.js";
 import DataStore from "/src/DataStore.js";
 import { DEFAULT_FRAME_DELAY_MS } from "/src/frameTiming.js";
 import { remapPixels, TRANSPARENT } from "/src/palette.js";
+import { importRasterFromFile } from "/src/rasterImport.js";
 import { deserializeFrame, serializeFrame } from "/src/spriteCodec.js";
 
 const whenLoaded = Promise.all([
@@ -68,6 +69,7 @@ whenLoaded.then(async () => {
 
   // init menu bar
   const confirmationModal = requireElement(document, "confirmation-modal");
+  const growlToast = requireElement(document, "growl-toast");
   const newButton = requireElement(document, "button", "#btn-new");
   newButton.addEventListener("click", async () => {
     if (!DataStore.currentSpriteIsEmpty) {
@@ -76,6 +78,42 @@ whenLoaded.then(async () => {
     }
     DataStore.newSprite();
   });
+
+  const importButton = requireElement(document, "button", "#btn-import");
+  const rasterFileInput = requireElement(document, "input", "#raster-file");
+  importButton.addEventListener("click", () => rasterFileInput.click());
+  rasterFileInput.addEventListener("change", async () => {
+    const file = rasterFileInput.files?.[0];
+    rasterFileInput.value = "";
+    if (!file || importButton.disabled) return;
+
+    importButton.disabled = true;
+    try {
+      const { sprite, format, userMessage } = await importRasterFromFile(file);
+      if (
+        !DataStore.currentSpriteIsEmpty &&
+        !(await confirmationModal.confirm(
+          "Replace the current sprite? It will be saved to history.",
+        ))
+      ) {
+        return;
+      }
+      DataStore.importNewSprite(sprite);
+      growlToast.show(
+        userMessage
+          ? `Imported ${format}. ${userMessage}`
+          : `Imported ${format}.`,
+      );
+    } catch (error) {
+      console.warn("Could not import sprite.", error);
+      growlToast.show(
+        error instanceof Error ? error.message : "Import failed.",
+      );
+    } finally {
+      importButton.disabled = false;
+    }
+  });
+
   const exportModal = requireElement(document, "export-modal");
   const saveButton = requireElement(document, "button", "#btn-save");
   saveButton.addEventListener("click", () => {
@@ -275,7 +313,6 @@ whenLoaded.then(async () => {
   });
 
   const frameCopyButton = requireElement(document, "button", "#frame-copy");
-  const growlToast = requireElement(document, "growl-toast");
   frameCopyButton.addEventListener("click", async () => {
     const sprite = DataStore.currentSprite;
     if (!sprite) return;
