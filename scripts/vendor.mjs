@@ -3,7 +3,7 @@
  * Run via: pnpm vendor (or automatically on postinstall)
  */
 import { buildSync } from "esbuild";
-import { cpSync, mkdirSync, existsSync } from "node:fs";
+import { cpSync, mkdirSync, existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,6 +22,30 @@ if (!existsSync(gifencSrc)) {
 }
 cpSync(gifencSrc, gifencDest);
 console.log("vendor: copied gifenc.js");
+
+// Bundle gifuct-js with its GIF block parser.
+const gifuctEntry = join(root, "node_modules", "gifuct-js", "src", "index.js");
+if (!existsSync(gifuctEntry)) {
+  console.error("vendor: gifuct-js not found. Run pnpm install first.");
+  process.exit(1);
+}
+buildSync({
+  entryPoints: [gifuctEntry],
+  bundle: true,
+  format: "esm",
+  outfile: join(vendorDir, "gifuct-js.js"),
+  platform: "browser",
+  banner: {
+    // gifuct-js and js-binary-schema-parser ship the same MIT notice.
+    js: `/*!\n${readFileSync(
+      join(dirname(gifuctEntry), "..", "LICENSE"),
+      "utf8",
+    )
+      .trim()
+      .replace(/\r\n/g, "\n")}\n*/`,
+  },
+});
+console.log("vendor: bundled gifuct-js.js");
 
 // Bundle upng-js (CJS + pako) to ESM
 const upngEntry = join(root, "node_modules", "upng-js", "UPNG.js");

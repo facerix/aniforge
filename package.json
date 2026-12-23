@@ -36,6 +36,7 @@
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-prettier": "^5.1.0",
     "gifenc": "1.0.3",
+    "gifuct-js": "2.1.2",
     "live-server": "^1.2.2",
     "prettier": "^3.0.0",
     "typescript": "6.0.3",

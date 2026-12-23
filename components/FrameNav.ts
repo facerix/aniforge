@@ -35,6 +35,8 @@ const CSS = `
 
 .filmstrip {
   position: relative;
+  box-sizing: border-box;
+  max-width: 100%;
   border-top: 6px solid black;
   border-bottom: 6px solid black;
   margin: 0 auto;
@@ -45,7 +47,7 @@ const CSS = `
   display: flex;
   flex-direction: row;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   overflow-x: auto;
   min-height: 60px;
   background-color: var(--backdrop-color);

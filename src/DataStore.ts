@@ -266,21 +266,18 @@ class DataStore extends EventTarget {
     if (this.#unsavedPixels) this.#saveCurrentSprite();
   }
 
-  #saveHistory() {
+  #saveHistory(sprites = this.#spriteHistory) {
     this.#assertReady();
-    this.#deduplicateHistory();
-    this.#writeHistory(this.#spriteHistory);
-  }
-
-  #deduplicateHistory() {
     const seen = new Set();
-    this.#spriteHistory = this.#spriteHistory.filter((sprite) => {
+    const history = sprites.filter((sprite) => {
       if (seen.has(sprite.id)) {
         return false;
       }
       seen.add(sprite.id);
       return true;
     });
+    this.#writeHistory(history);
+    this.#spriteHistory = history;
   }
 
   /** Group every change until commitEdit() into one undo entry. */
@@ -640,8 +637,7 @@ class DataStore extends EventTarget {
       if (!copy.id) {
         copy.id = v4WithTimestamp();
       }
-      this.#spriteHistory.unshift(copy);
-      this.#saveHistory();
+      this.#saveHistory([copy, ...this.#spriteHistory]);
       this.#emitChangeEvent("add", ["spriteHistory"]);
     }
   }
@@ -725,6 +721,22 @@ class DataStore extends EventTarget {
     this.#clearUndo();
     this.#saveCurrentSprite();
     this.#emitChangeEvent("update", ["currentSprite"]);
+  }
+
+  /** Save a decoded raster as a new sprite, with any outgoing work in history. */
+  importNewSprite(sprite: Omit<Sprite, "id">) {
+    this.#assertReady();
+    this.#assertNoOpenEdit();
+    const encoded = serializeSprite({ ...sprite, id: v4WithTimestamp() });
+    const current = parseSprite(encoded);
+    // Save the backup first. If the new sprite cannot be written, the editor and
+    // undo stay put, and a retry replaces the backup by ID.
+    this.saveToHistory();
+    window.localStorage.setItem(STORAGE_KEY_CURRENT, JSON.stringify(encoded));
+    this.#currentSprite = current;
+    this.#unsavedPixels = false;
+    this.#clearUndo();
+    this.#emitChangeEvent("update", ["currentSprite"], { focusFrame: 0 });
   }
 
   /** Throws if the JSON is not a readable sprite. */
