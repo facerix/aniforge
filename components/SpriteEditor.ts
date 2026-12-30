@@ -1,7 +1,7 @@
 /**
  * Main pixel editor: grid canvas, drawing tools, viewport sizing.
  *
- * Data flow: parent sets `sprite`, `onSetPixel`, `onSetFrame`, `onStrokeStart`, and `onStrokeEnd` (see getters/setters below).
+ * Data flow: parent sets `sprite`, `onSetPixel`, `onSetFrame`, `onPickColor`, `onStrokeStart`, and `onStrokeEnd` (see getters/setters below).
  */
 
 import { h } from "/src/domUtils.js";
@@ -27,6 +27,7 @@ const TOOLS = {
   ERASER: "eraser",
   FILL: "fill",
   MARQUEE: "marquee",
+  EYEDROPPER: "eyedropper",
 } as const;
 type Tool = (typeof TOOLS)[keyof typeof TOOLS];
 
@@ -55,7 +56,8 @@ canvas.main {
   -moz-user-select: none;
 }
 
-canvas.main.tool-marquee {
+canvas.main.tool-marquee,
+canvas.main.tool-eyedropper {
   cursor: crosshair;
 }
 `;
@@ -125,6 +127,10 @@ class SpriteEditor extends HTMLElement {
     this.#tool = value;
     if (this.#canvas) {
       this.#canvas.classList.toggle("tool-marquee", value === TOOLS.MARQUEE);
+      this.#canvas.classList.toggle(
+        "tool-eyedropper",
+        value === TOOLS.EYEDROPPER,
+      );
     }
     if (value !== TOOLS.MARQUEE) {
       this.#selection = null;
@@ -166,6 +172,12 @@ class SpriteEditor extends HTMLElement {
    * Called when a full frame should be replaced (e.g. flood fill). Signature matches DataStore.setFrame.
    */
   onSetFrame?: (frameIndex: number, frame: SpriteFrame) => void;
+
+  /**
+   * Called with the palette slot of a pixel clicked with the eyedropper. Not
+   * called for transparent pixels, which have no color to select.
+   */
+  onPickColor?: (colorIndex: number) => void;
 
   connectedCallback() {
     const shadow = this.shadowRoot!;
@@ -452,6 +464,14 @@ class SpriteEditor extends HTMLElement {
     this.onSetFrame(this.#frameIndex, { ...frame, pixels });
   }
 
+  #pickColor(pixelX: number, pixelY: number) {
+    const sprite = this.#sprite;
+    const frame = sprite?.frames[this.#frameIndex];
+    if (!sprite || !frame) return;
+    const pixel = frame.pixels[pixelX + pixelY * sprite.width];
+    if (pixel !== TRANSPARENT) this.onPickColor?.(pixel);
+  }
+
   #applyToolAt(pixelX: number, pixelY: number) {
     switch (this.#tool) {
       case TOOLS.PENCIL:
@@ -607,6 +627,11 @@ class SpriteEditor extends HTMLElement {
 
     if (this.#tool === TOOLS.FILL) {
       this.#floodFill(coords.pixelX, coords.pixelY);
+      return;
+    }
+
+    if (this.#tool === TOOLS.EYEDROPPER) {
+      this.#pickColor(coords.pixelX, coords.pixelY);
       return;
     }
     this.#startStroke();

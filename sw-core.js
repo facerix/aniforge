@@ -72,6 +72,7 @@ const CacheConfig = {
       "/images/minus.svg",
       "/images/new.svg",
       "/images/next.svg",
+      "/images/eyedropper.svg",
       "/images/paint-bucket.svg",
       "/images/paste.svg",
       "/images/pause.svg",
