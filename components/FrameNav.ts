@@ -106,8 +106,12 @@ const CSS = `
 
 .controls button:hover,
 .controls button:focus-visible {
-  outline: var(--accent-color) auto 1px;
-  background-color: color-mix(in srgb, var(--accent-color) 25%, transparent);
+  background-color: var(--button-hover-bg);
+}
+
+.controls button:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
 }
 
 .controls img {

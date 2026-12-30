@@ -98,7 +98,7 @@ const CSS = `
 
     #message {
       margin: 0;
-      color: #303030;
+      color: var(--text-primary, #303030);
       font-size: 1em;
       line-height: 1.5;
     }
