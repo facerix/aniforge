@@ -140,6 +140,13 @@ class PalettePicker extends HTMLElement {
     this.#render();
   }
 
+  /** Scroll a large palette so the selected swatch is visible. */
+  revealSelected() {
+    this.#grid
+      .querySelector('[aria-pressed="true"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }
+
   #emit<K extends keyof PaletteEvents>(name: K, detail: PaletteEvents[K]) {
     this.dispatchEvent(new CustomEvent(name, { bubbles: true, detail }));
   }

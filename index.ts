@@ -204,6 +204,11 @@ whenLoaded.then(async () => {
   palettePicker.addEventListener("palette-color-change", (event) => {
     DataStore.setPaletteColor(event.detail.index, event.detail.rgb);
   });
+  spriteEditor.onPickColor = (index) => {
+    palettePicker.selectedIndex = index;
+    palettePicker.revealSelected();
+    spriteEditor.colorIndex = index;
+  };
   function syncPalettePicker() {
     if (!currentSprite) return;
     palettePicker.palette = currentSprite.palette;
@@ -235,6 +240,13 @@ whenLoaded.then(async () => {
     spriteEditor.tool = TOOLS.MARQUEE;
     marqueeButton.classList.add("active");
     currentToolButton = marqueeButton;
+  });
+  const dropperButton = requireElement(document, "button", "#dropper");
+  dropperButton.addEventListener("click", () => {
+    currentToolButton.classList.remove("active");
+    spriteEditor.tool = TOOLS.EYEDROPPER;
+    dropperButton.classList.add("active");
+    currentToolButton = dropperButton;
   });
 
   const frameNav = requireElement(document, "frame-nav");
