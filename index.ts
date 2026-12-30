@@ -13,6 +13,7 @@ import "/components/WelcomeDialog.js";
 import { SpriteEditorTools as TOOLS } from "/components/SpriteEditor.js";
 import DataStore from "/src/DataStore.js";
 import { ANVIL_SMASH_ANIM } from "/src/defaultSprites.js";
+import { frameStepForKey } from "/src/frameShortcuts.js";
 import { DEFAULT_FRAME_DELAY_MS } from "/src/frameTiming.js";
 import { remapPixels, TRANSPARENT } from "/src/palette.js";
 import { importRasterFromFile } from "/src/rasterImport.js";
@@ -183,10 +184,14 @@ whenLoaded.then(async () => {
         return false;
     }
   }
+  function isModalOpen() {
+    return (
+      confirmationModal.isOpen || exportModal.isOpen || welcomeDialog.isOpen
+    );
+  }
   document.addEventListener("keydown", (event) => {
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-    if (confirmationModal.isOpen || exportModal.isOpen || welcomeDialog.isOpen)
-      return;
+    if (isModalOpen()) return;
     const key = event.key.toLowerCase();
     const isUndo = key === "z" && !event.shiftKey;
     const isRedo =
@@ -287,6 +292,12 @@ whenLoaded.then(async () => {
     spritePreview.frameIndex = currentFrame;
     syncFrameNav();
     syncFrameDelayFromStore();
+  });
+  document.addEventListener("keydown", (event) => {
+    const step = frameStepForKey(event);
+    if (!step || !currentSprite || isModalOpen()) return;
+    event.preventDefault();
+    frameNav.stepFrame(step);
   });
   frameNav.addEventListener("frame-previous", () => {
     currentFrame = Math.max(currentFrame - 1, 0);

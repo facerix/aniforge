@@ -29,6 +29,7 @@ const CacheConfig = {
       "/src/DataStore.js",
       "/src/defaultSprites.js",
       "/src/domUtils.js",
+      "/src/frameShortcuts.js",
       "/src/frameCanvas.js",
       "/src/frameTiming.js",
       "/src/palette.js",
