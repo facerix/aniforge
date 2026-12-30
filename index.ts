@@ -321,8 +321,10 @@ whenLoaded.then(async () => {
       growlToast?.show("You must have at least one frame");
       return;
     }
-    DataStore.deleteFrame(currentFrame);
-    currentFrame = Math.max(currentFrame - 1, 0);
+    const deletedFrameIndex = currentFrame;
+    DataStore.deleteFrame(deletedFrameIndex);
+    // The store's change listener may already have clamped currentFrame.
+    currentFrame = Math.max(deletedFrameIndex - 1, 0);
     spriteEditor.frameIndex = currentFrame;
     spritePreview.frameIndex = currentFrame;
     syncFrameNav();
