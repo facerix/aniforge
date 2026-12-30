@@ -13,7 +13,7 @@
  *   picker.addEventListener('palette-select', (e) => { index = e.detail.index; });
  */
 
-import { h } from "/src/domUtils.js";
+import { h, pluralize } from "/src/domUtils.js";
 import { assertColorSlot, colorHex } from "/src/palette.js";
 import { hexToRgb } from "/src/utils.js";
 
@@ -35,11 +35,26 @@ const CSS = `
   gap: 4px;
 }
 
+#palette-count {
+  width: 60px;
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+#palette-count:empty {
+  display: none;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(3, 20px);
   grid-auto-rows: 20px;
   width: max-content;
+
+  /* "transparent" placeholder for non-swatch background */
+  background-image: conic-gradient( #cccccc 90deg, #ffffff 90deg 180deg, #cccccc 180deg 270deg, #ffffff 270deg );
+  background-size: 6px 6px;
+  background-position: bottom right;
 }
 
 .grid.scrolls {
@@ -85,6 +100,7 @@ class PalettePicker extends HTMLElement {
   declare addEventListener: ComponentEventListener<PaletteEvents>;
   #palette: Palette = [null];
   #selectedIndex = 1;
+  #count = h("span", { id: "palette-count" });
   #grid = h("div", { className: "grid" });
   #input = h("input", { type: "color", title: "Edit selected color" });
 
@@ -93,10 +109,12 @@ class PalettePicker extends HTMLElement {
     this.attachShadow({ mode: "open" }).append(
       h("style", { textContent: CSS }),
       this.#grid,
+      this.#count,
       this.#input,
     );
     this.#grid.setAttribute("role", "group");
     this.#grid.setAttribute("aria-label", "Palette");
+    this.#grid.setAttribute("aria-describedby", this.#count.id);
     this.#input.setAttribute("aria-label", "Edit selected color");
     this.#input.disabled = true;
 
@@ -154,6 +172,9 @@ class PalettePicker extends HTMLElement {
   /** Runs for every pixel drawn, so swatches are reused; this also keeps focus. */
   #render() {
     const count = this.#palette.length - 1;
+    const label = pluralize(count, "color").trim();
+    if (this.#count.textContent !== label) this.#count.textContent = label;
+
     if (this.#grid.childElementCount !== count) {
       this.#grid.replaceChildren(
         ...Array.from({ length: count }, (_, i) => {
