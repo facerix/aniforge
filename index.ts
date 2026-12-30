@@ -11,6 +11,7 @@ import "/components/FrameNav.js";
 import "/components/PalettePicker.js";
 import "/components/WelcomeDialog.js";
 import { SpriteEditorTools as TOOLS } from "/components/SpriteEditor.js";
+import { importAffFromFile } from "/src/affCodec.js";
 import DataStore from "/src/DataStore.js";
 import { ANVIL_SMASH_ANIM } from "/src/defaultSprites.js";
 import { frameStepForKey } from "/src/frameShortcuts.js";
@@ -88,16 +89,22 @@ whenLoaded.then(async () => {
   });
 
   const importButton = requireElement(document, "button", "#btn-import");
-  const rasterFileInput = requireElement(document, "input", "#raster-file");
-  importButton.addEventListener("click", () => rasterFileInput.click());
-  rasterFileInput.addEventListener("change", async () => {
-    const file = rasterFileInput.files?.[0];
-    rasterFileInput.value = "";
+  const spriteFileInput = requireElement(document, "input", "#sprite-file");
+  importButton.addEventListener("click", () => spriteFileInput.click());
+  spriteFileInput.addEventListener("change", async () => {
+    const file = spriteFileInput.files?.[0];
+    spriteFileInput.value = "";
     if (!file || importButton.disabled) return;
 
     importButton.disabled = true;
     try {
-      const { sprite, format, userMessage } = await importRasterFromFile(file);
+      const { sprite, format, userMessage } = /\.aff$/i.test(file.name)
+        ? {
+            sprite: await importAffFromFile(file),
+            format: "AFF",
+            userMessage: undefined,
+          }
+        : await importRasterFromFile(file);
       if (
         !DataStore.currentSpriteIsEmpty &&
         !(await confirmationModal.confirm(
@@ -126,9 +133,7 @@ whenLoaded.then(async () => {
   const welcomeDialog = requireElement(document, "welcome-dialog");
   const saveButton = requireElement(document, "button", "#btn-save");
   saveButton.addEventListener("click", () => {
-    if (!DataStore.currentSpriteIsEmpty) {
-      exportModal.showModal(DataStore.currentSprite);
-    }
+    exportModal.showModal(DataStore.currentSprite);
   });
   exportModal.addEventListener("export", (evt) => {
     const { blob, filename, approximated } = evt.detail;

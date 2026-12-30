@@ -29,6 +29,7 @@ type StoredSprite = StoredRecord & {
 /** The first 36 match verminslayer. */
 const SYMBOLS =
   ".123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+export const COMPACT_PALETTE_LENGTH = SYMBOLS.length;
 /** Larger palettes continue here, stopping before UTF-16 surrogates. */
 const EXTENDED_START = 0x100;
 const EXTENDED_END = 0xd800;
@@ -107,18 +108,18 @@ function parseColor(value: unknown) {
   return hexToRgb(value);
 }
 
-function encodePalette([, ...colors]: Palette): [null, ...string[]] {
+export function encodePalette([, ...colors]: Palette): [null, ...string[]] {
   return [null, ...colors.map(rgbToHex)];
 }
 
-function decodePalette(palette: unknown): Palette {
+export function decodePalette(palette: unknown): Palette {
   if (!Array.isArray(palette) || palette.length < 2 || palette[0] !== null) {
     throw new TypeError("Palette must be null followed by colors");
   }
   return [null, ...palette.slice(1).map(parseColor)];
 }
 
-function assertObject(
+export function assertObject(
   value: unknown,
   name: string,
 ): asserts value is StoredRecord {
@@ -138,7 +139,7 @@ function assertDimensions(
   }
 }
 
-function assertFrames(
+export function assertFrames(
   data: StoredRecord,
 ): asserts data is StoredRecord & { frames: unknown[] } {
   if (!Array.isArray(data.frames) || data.frames.length === 0) {

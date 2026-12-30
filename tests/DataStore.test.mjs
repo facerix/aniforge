@@ -1,5 +1,6 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { importAffFromFile, serializeAff } from "../dist/src/affCodec.js";
 import { ANVIL_SMASH_ANIM } from "../dist/src/defaultSprites.js";
 import { DEFAULT_PALETTE } from "../dist/src/palette.js";
 import { deserializeSprite } from "../dist/src/spriteCodec.js";
@@ -503,6 +504,36 @@ test("raster import from a blank sprite does not add an empty history row", asyn
   store.importNewSprite(importedSprite());
   assert.deepEqual(writes, [CURRENT_V2]);
   assert.deepEqual(store.spriteHistory, []);
+});
+
+test("AFF imports assign new IDs and survive storage and re-export", async () => {
+  const store = await readyStore();
+  const original = {
+    width: 2,
+    height: 1,
+    palette: [null, ...Array.from({ length: 63 }, (_, i) => i % 30)],
+    frames: [
+      { delay: 101, pixels: [0, 63] },
+      { delay: 79, pixels: [62, 61] },
+    ],
+  };
+  const text = serializeAff(original);
+  const file = new File([text], "sprite.aff");
+
+  store.importNewSprite(await importAffFromFile(file));
+  const firstId = store.currentSprite.id;
+  store.importNewSprite(await importAffFromFile(file));
+  const secondId = store.currentSprite.id;
+  assert.notEqual(secondId, firstId);
+  assert.deepEqual(
+    store.spriteHistory.map(({ id }) => id),
+    [firstId],
+  );
+
+  const reloaded = await readyStore();
+  assert.equal(reloaded.currentSprite.id, secondId);
+  assert.equal(serializeAff(reloaded.currentSprite), text);
+  assert.equal(serializeAff(reloaded.spriteHistory[0]), text);
 });
 
 test("invalid raster data leaves the editor, undo and storage intact", async () => {
