@@ -34,7 +34,7 @@ const STEPS = [
   {
     icon: "/images/export.svg",
     title: "Export",
-    text: "Save it as a GIF, an animated PNG, or a PNG sprite sheet.",
+    text: "Save an editable AFF file or export a GIF, animated PNG, or PNG sprite sheet.",
   },
 ];
 

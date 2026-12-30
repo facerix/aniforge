@@ -39,6 +39,8 @@ Copy `.env.example` to `.env` and set `DEPLOY_TARGET` to AniForge’s dedicated 
 
 ## Data Format
 
+Use **Import Sprite** to open an `.aff` file, or choose **AFF** in the export dialog to save an editable sprite. See the [AFF v1 specification](AFF.md) for the portable file format.
+
 Sprites use indexed color. Each sprite owns one palette, shared by all its frames; recoloring a slot recolors every pixel that uses it.
 
 In memory:

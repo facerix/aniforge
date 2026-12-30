@@ -1,6 +1,6 @@
 /**
  * ExportModal Web Component
- * Export sprite as sprite-sheet with format selection (GIF, PNG, APNG).
+ * Export a sprite as a PNG spritesheet, GIF, APNG, or AFF file.
  *
  * Usage:
  *   const modal = document.querySelector('export-modal');
@@ -9,6 +9,7 @@
  *   modal.showModal(sprite: Sprite | null);
  */
 
+import { serializeAff } from "/src/affCodec.js";
 import { h, CreateSvg } from "/src/domUtils.js";
 import {
   exportDelayMsForApng,
@@ -32,13 +33,6 @@ const closeIconSvg = CreateSvg(
 );
 
 const FORMATS = [
-  // SFF support - coming later
-  // {
-  //   id: "sff",
-  //   label: "SFF",
-  //   ext: ".sff",
-  //   mime: "application/json",
-  // },
   { id: "png", label: "PNG", ext: ".png", mime: "image/png" },
   { id: "gif", label: "GIF", ext: ".gif", mime: "image/gif" },
   {
@@ -47,6 +41,7 @@ const FORMATS = [
     ext: ".png",
     mime: "image/png",
   },
+  { id: "aff", label: "AFF", ext: ".aff", mime: "application/json" },
 ];
 
 /** GIF color table limit, including the transparent entry. */
@@ -180,6 +175,13 @@ const CSS = `
 
       select option:disabled {
         color: #999;
+      }
+
+      #aff-help {
+        margin: 0;
+        color: var(--export-primary);
+        font-size: 0.875em;
+        line-height: 1.45;
       }
     }
 
@@ -372,6 +374,7 @@ class ExportModal extends HTMLElement {
   #modal: HTMLDialogElement | null = null;
   #previewCanvas: HTMLCanvasElement | null = null;
   #formatSelect: HTMLSelectElement | null = null;
+  #affHelp: HTMLParagraphElement | null = null;
   #filenameInput: HTMLInputElement | null = null;
   #btnExport: HTMLButtonElement | null = null;
 
@@ -391,6 +394,12 @@ class ExportModal extends HTMLElement {
         h("option", { value: id, textContent: label }),
       ),
     );
+    this.#affHelp = h("p", {
+      id: "aff-help",
+      hidden: true,
+      textContent:
+        "AFF (Aniforge File Format) keeps your palette, frames, and timing editable. Use Import Sprite to reopen an .aff file.",
+    });
 
     this.#filenameInput = h("input", {
       type: "text",
@@ -420,6 +429,7 @@ class ExportModal extends HTMLElement {
         h("div", { className: "format-row" }, [
           h("label", { htmlFor: "format-select", innerText: "Format" }),
           this.#formatSelect,
+          this.#affHelp,
         ]),
         h("div", { className: "filename-row" }, [
           h("label", { htmlFor: "filename-input", innerText: "Filename" }),
@@ -462,6 +472,15 @@ class ExportModal extends HTMLElement {
 
   #onFormatChange() {
     this.#updateFilenameExtension();
+    if (!this.#formatSelect || !this.#affHelp) return;
+
+    const isAff = this.#formatSelect.value === "aff";
+    this.#affHelp.hidden = !isAff;
+    if (isAff) {
+      this.#formatSelect.setAttribute("aria-describedby", this.#affHelp.id);
+    } else {
+      this.#formatSelect.removeAttribute("aria-describedby");
+    }
   }
 
   #updateFilenameExtension() {
@@ -517,12 +536,9 @@ class ExportModal extends HTMLElement {
     const filename = base;
 
     try {
-      // SFF support - coming later
-      // if (formatId === "sff") {
-      //   const json = this.#serializeSprite(sprite);
-      //   blob = new Blob([json], { type: fmt.mime });
-      // } else
-      if (formatId === "png") {
+      if (formatId === "aff") {
+        blob = new Blob([serializeAff(sprite)], { type: fmt.mime });
+      } else if (formatId === "png") {
         const canvas = createSpriteSheetCanvas(sprite, 1);
         blob = await new Promise<Blob | null>((resolve) =>
           canvas.toBlob(resolve, "image/png"),
@@ -561,20 +577,6 @@ class ExportModal extends HTMLElement {
       this.#onClose();
     }
   }
-
-  // SFF support - coming later
-  // #serializeSprite(sprite) {
-  //   const serialized = {
-  //     ...sprite,
-  //     frames: sprite.frames.map((frame) => ({
-  //       ...frame,
-  //       pixels: frame.pixels.map((pixel) =>
-  //         pixel === null ? 0 : rgbToHex(pixel),
-  //       ),
-  //     })),
-  //   };
-  //   return JSON.stringify(serialized, null, 2);
-  // }
 
   async #exportGif(sprite: Sprite) {
     const { GIFEncoder } = await import("/vendor/gifenc.js");
@@ -675,6 +677,7 @@ class ExportModal extends HTMLElement {
     this.#formatSelect.value = "png";
     this.#btnExport.disabled = false;
     this.#filenameInput.value = "sprite.png";
+    this.#onFormatChange();
     this.#modal?.showModal();
   }
 }

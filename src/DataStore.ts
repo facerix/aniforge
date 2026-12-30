@@ -736,7 +736,7 @@ class DataStore extends EventTarget {
     this.#emitChangeEvent("update", ["currentSprite"]);
   }
 
-  /** Save a decoded raster as a new sprite, with any outgoing work in history. */
+  /** Save a decoded file as a new sprite, with any outgoing work in history. */
   importNewSprite(sprite: Omit<Sprite, "id">) {
     this.#assertReady();
     this.#assertNoOpenEdit();

@@ -26,6 +26,7 @@ const CacheConfig = {
       "/about.js",
       "/main.css",
       "/manifest.json",
+      "/src/affCodec.js",
       "/src/DataStore.js",
       "/src/defaultSprites.js",
       "/src/domUtils.js",
