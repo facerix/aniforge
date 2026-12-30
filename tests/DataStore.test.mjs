@@ -1,6 +1,8 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { ANVIL_SMASH_ANIM } from "../dist/src/defaultSprites.js";
 import { DEFAULT_PALETTE } from "../dist/src/palette.js";
+import { deserializeSprite } from "../dist/src/spriteCodec.js";
 
 const CURRENT_V1 = "currentSprite";
 const HISTORY_V1 = "spriteHistory";
@@ -45,13 +47,43 @@ const v1Sprite = (id, pixels) => ({
   frames: [{ delay: 83, pixels }],
 });
 
-test("first run creates a default sprite and writes only v2 keys", async () => {
+test("first run starts blank and writes nothing until a sprite is chosen", async () => {
   const store = await readyStore();
+  assert.equal(store.isFirstRun, true);
   assert.deepEqual(store.palette, [...DEFAULT_PALETTE]);
   assert.ok(store.getFrame(0).pixels.every((p) => p === 0));
   assert.equal(store.currentSpriteIsEmpty, true);
-  assert.deepEqual([...stored.keys()].sort(), [CURRENT_V2, HISTORY_V2].sort());
+  assert.deepEqual(writes, []);
+  // Reloading before choosing is still a first run.
+  assert.equal((await readyStore()).isFirstRun, true);
+
+  store.newSprite();
+  assert.deepEqual([...stored.keys()], [CURRENT_V2]);
+  assert.equal((await readyStore()).isFirstRun, false);
 });
+
+test("choosing the sample animation saves it with its own id", async () => {
+  const store = await readyStore();
+  const sample = deserializeSprite(ANVIL_SMASH_ANIM);
+  store.importNewSprite(sample);
+  assert.notEqual(store.currentSprite.id, sample.id);
+  assert.deepEqual(store.spriteHistory, []);
+
+  const reloaded = await readyStore();
+  assert.equal(reloaded.isFirstRun, false);
+  assert.deepEqual(reloaded.frames, sample.frames);
+  assert.deepEqual(reloaded.palette, sample.palette);
+});
+
+for (const [key, value] of [
+  [CURRENT_V1, v1Sprite("c", [0, 0])],
+  [HISTORY_V1, [v1Sprite("h", [0, 0])]],
+]) {
+  test(`saved v1 ${key} is not a first run`, async () => {
+    stored.set(key, JSON.stringify(value));
+    assert.equal((await readyStore()).isFirstRun, false);
+  });
+}
 
 test("sprites do not share the default palette array", async () => {
   const store = await readyStore();
@@ -81,6 +113,8 @@ test("v1 data migrates and v1 keys stay unchanged", async () => {
 
 test("v2 data wins over v1 data", async () => {
   const first = await readyStore();
+  first.newSprite();
+  first.clearHistory();
   const { id } = first.currentSprite;
   stored.set(CURRENT_V1, JSON.stringify(v1Sprite("old", [0, 0])));
   stored.set(HISTORY_V1, "not json");

@@ -84,7 +84,7 @@ function clampSpriteDimension(n: number) {
   return Math.min(SPRITE_DIM_MAX, Math.max(SPRITE_DIM_MIN, v));
 }
 
-function createDefaultSprite(width = 16, height = 16, frameCount = 1): Sprite {
+function createBlankSprite(width = 16, height = 16, frameCount = 1): Sprite {
   const pixels = new Array<number>(width * height).fill(TRANSPARENT);
 
   const frames = [];
@@ -187,6 +187,7 @@ class DataStore extends EventTarget {
   #spriteHistory: Sprite[] = [];
   /** False until init() succeeds, so unreadable data is never overwritten. */
   #ready = false;
+  #isFirstRun = false;
   /** True while changes from setPixel, undo or redo are not in localStorage. */
   #unsavedPixels = false;
   #undoStack = new UndoStack<SpriteSnapshot>();
@@ -211,23 +212,35 @@ class DataStore extends EventTarget {
     const current = readStored(STORAGE_KEY_CURRENT, STORAGE_KEY_CURRENT_V1);
     const history = readStored(STORAGE_KEY_HISTORY, STORAGE_KEY_HISTORY_V1);
     const currentSprite =
-      current === undefined ? createDefaultSprite() : parseSprite(current);
+      current === undefined ? createBlankSprite() : parseSprite(current);
     const spriteHistory = history === undefined ? [] : parseHistory(history);
 
-    if (!isStored(STORAGE_KEY_CURRENT)) {
-      this.#writeCurrentSprite(currentSprite);
-    }
-    if (!isStored(STORAGE_KEY_HISTORY)) {
-      this.#writeHistory(spriteHistory);
+    const isFirstRun = current === undefined && history === undefined;
+
+    // On a first run, wait for the user to choose a starting sprite. If they
+    // reload before that, it is still a first run.
+    if (!isFirstRun) {
+      if (!isStored(STORAGE_KEY_CURRENT)) {
+        this.#writeCurrentSprite(currentSprite);
+      }
+      if (!isStored(STORAGE_KEY_HISTORY)) {
+        this.#writeHistory(spriteHistory);
+      }
     }
 
     this.#currentSprite = currentSprite;
     this.#spriteHistory = spriteHistory;
+    this.#isFirstRun = isFirstRun;
     this.#ready = true;
 
     setTimeout(() => {
       this.#emitChangeEvent("init", ["*"]);
     }, 0);
+  }
+
+  /** True if init() found no saved sprites. Stays true until the next init(). */
+  get isFirstRun() {
+    return this.#isFirstRun;
   }
 
   #assertReady() {
@@ -717,7 +730,7 @@ class DataStore extends EventTarget {
   newSprite(width = 16, height = 16, frameCount = 1) {
     this.#assertReady();
     this.#assertNoOpenEdit();
-    this.#currentSprite = createDefaultSprite(width, height, frameCount);
+    this.#currentSprite = createBlankSprite(width, height, frameCount);
     this.#clearUndo();
     this.#saveCurrentSprite();
     this.#emitChangeEvent("update", ["currentSprite"]);
