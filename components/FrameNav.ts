@@ -18,6 +18,7 @@
  */
 
 import { h } from "/src/domUtils.js";
+import { frameStepForKey } from "/src/frameShortcuts.js";
 import "/components/SpriteThumbnail.js";
 
 import type { ComponentEventListener } from "/src/domUtils.js";
@@ -28,95 +29,92 @@ const CSS = `
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+  gap: 8px;
   border-bottom: 1px solid var(--accent-color, #333);
-  padding-bottom: 4px;
+  padding-bottom: 8px;
   margin-bottom: 4px;
 }
 
 .filmstrip {
-  position: relative;
-  box-sizing: border-box;
-  max-width: 100%;
-  border-top: 6px solid black;
-  border-bottom: 6px solid black;
-  margin: 0 auto;
-  padding: 0 4px;
-}
-  
-.filmstrip-inner {
   display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: safe center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 6px;
   overflow-x: auto;
-  min-height: 60px;
-  background-color: var(--backdrop-color);
-  padding: 1px 8px;
-  border-top: 4px dashed #aaa;
-  margin-top: -5px;
-  border-bottom: 4px dashed #aaa;
-  margin-bottom: -5px;
+  background-color: var(--bg-primary);
+  border: 1px solid var(--border-subtle);
+  scroll-padding-inline: 6px;
+  scrollbar-width: thin;
+}
+
+.filmstrip:empty {
+  min-height: 74px;
+  visibility: hidden;
 }
 
 .filmstrip-cell {
-  cursor: pointer;
-  border-left: 2px solid #000;
-  border-right: 2px solid #000;
+  box-sizing: border-box;
   width: 60px;
   height: 60px;
   flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  padding: 2px;
+  border: 2px solid var(--border-subtle);
+  border-radius: 0;
+  background-color: var(--bg-secondary);
+  cursor: pointer;
 }
 
 .filmstrip-cell:hover {
-  box-shadow: inset 0px 0px 10px 0px var(--accent-color);
-}
-  
-.filmstrip-cell.selected {
-  box-shadow: inset 0px 0px 10px 0px var(--border-subtle);
+  background-color: color-mix(in srgb, var(--accent-color) 12%, var(--bg-secondary));
 }
 
-@media (prefers-color-scheme: dark) {
-  .filmstrip-cell {
-    border-left: 2px solid #888;
-    border-right: 2px solid #888;
-  }
+.filmstrip-cell[aria-current="true"] {
+  background-color: color-mix(in srgb, var(--accent-color) 25%, var(--bg-secondary));
+  border-color: var(--accent-color);
+  box-shadow: inset 0 0 0 1px var(--text-primary);
+}
 
-  .filmstrip-cell:hover {
-    box-shadow: inset 0px 0px 10px 0px var(--accent-color-muted);
-  }
-    
-  .filmstrip-cell.selected {
-    box-shadow: inset 0px 0px 10px 0px var(--accent-color);
-  }
+.filmstrip-cell:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 1px;
 }
 
 .controls {
   display: flex;
-  flex-direction: row;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin-top: 4px;
 }
 
-button {
+.frame-count {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.controls button {
   width: 32px;
   height: 32px;
   padding: 0;
   border: 2px solid var(--accent-color, #333);
+  border-radius: 0;
   background-color: #fff;
   cursor: pointer;
 }
 
-button:hover,
-button:focus-visible {
-  background-color: var(--accent-color-muted, #f0f0f0);
+.controls button:hover,
+.controls button:focus-visible {
+  background-color: var(--button-hover-bg);
 }
 
-button img {
+.controls button:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
+.controls img {
   width: 90%;
   height: 90%;
   display: block;
@@ -189,6 +187,11 @@ class FrameNav extends HTMLElement {
     this.#updateDisplay();
   }
 
+  stepFrame(step: -1 | 1) {
+    const index = this.#frameIndex + step;
+    if (index >= 0 && index < this.#frames.length) this.#selectFrame(index);
+  }
+
   connectedCallback() {
     if (!this.shadowRoot!.firstChild) {
       this.#render();
@@ -202,56 +205,86 @@ class FrameNav extends HTMLElement {
     if (this.#totalEl) {
       this.#totalEl.textContent = String(this.#frameTotal);
     }
-    this.#updateFilmstripSelection();
+    const selected = this.#updateFilmstripSelection();
+    if (!selected) return;
+    if (this.#filmstripEl?.contains(this.shadowRoot!.activeElement)) {
+      selected.focus({ preventScroll: true });
+    }
+    selected.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: "smooth",
+    });
   }
 
   #updateFilmstripSelection() {
     if (!this.#filmstripEl) return;
-    const cells = this.#filmstripEl.querySelectorAll(".filmstrip-cell");
+    const cells = this.#filmstripEl.querySelectorAll("button");
+    const tabStopIndex = Math.min(this.#frameIndex, cells.length - 1);
     cells.forEach((cell, i) => {
-      cell.classList.toggle("selected", i === this.#frameIndex);
-      if (i === this.#frameIndex) {
-        cell.scrollIntoView({
-          block: "nearest",
-          inline: "nearest",
-          behavior: "smooth",
-        });
-      }
+      cell.ariaCurrent = String(i === this.#frameIndex);
+      cell.tabIndex = i === tabStopIndex ? 0 : -1;
     });
+    return cells[tabStopIndex];
+  }
+
+  #selectFrame(index: number) {
+    this.dispatchEvent(
+      new CustomEvent("frame-select", { bubbles: true, detail: { index } }),
+    );
   }
 
   #renderFilmstrip() {
     if (!this.#filmstripEl) return;
     const [width, height] = this.#dimensions;
-    this.#filmstripEl.replaceChildren();
+    // Keep thumbnail buttons in place so frame updates preserve keyboard focus.
+    const cells = [...this.#filmstripEl.querySelectorAll("button")];
+    const removed = cells.slice(this.#frames.length);
+    const restoreFocus = removed.some(
+      (cell) => cell === this.shadowRoot!.activeElement,
+    );
+    for (const cell of removed) cell.remove();
+
     for (let i = 0; i < this.#frames.length; i++) {
       const frame = this.#frames[i];
-      const cell = h("div", {
-        className: `filmstrip-cell${i === this.#frameIndex ? " selected" : ""}`,
-      });
-      cell.dataset.index = String(i);
-      const thumb = h("sprite-thumbnail");
-      thumb.spriteData = { ...frame, width, height, palette: this.#palette };
-      cell.appendChild(thumb);
-      cell.addEventListener("click", () => {
-        this.dispatchEvent(
-          new CustomEvent("frame-select", {
-            bubbles: true,
-            detail: { index: i },
-          }),
+      let cell = cells[i];
+      if (!cell) {
+        cell = h(
+          "button",
+          {
+            type: "button",
+            className: "filmstrip-cell",
+            ariaLabel: `Frame ${i + 1}`,
+          },
+          [h("sprite-thumbnail")],
         );
-      });
-      this.#filmstripEl.appendChild(cell);
+        cell.addEventListener("click", () => {
+          this.#selectFrame(i);
+        });
+        this.#filmstripEl.appendChild(cell);
+      }
+      const thumb = cell.querySelector("sprite-thumbnail")!;
+      thumb.spriteData = { ...frame, width, height, palette: this.#palette };
     }
+
+    const selected = this.#updateFilmstripSelection();
+    if (restoreFocus) selected?.focus();
   }
 
   #render() {
     const style = h("style", { textContent: CSS });
 
-    this.#filmstripEl = h("div", { className: "filmstrip-inner" }, []);
-    const filmstripOuter = h("div", { className: "filmstrip" }, [
-      this.#filmstripEl,
-    ]);
+    this.#filmstripEl = h("div", {
+      className: "filmstrip",
+      role: "group",
+      ariaLabel: "Frames",
+    });
+    this.#filmstripEl.addEventListener("keydown", (event) => {
+      const step = frameStepForKey(event);
+      if (!step) return;
+      event.preventDefault();
+      this.stepFrame(step);
+    });
     this.#renderFilmstrip();
 
     this.#numberEl = h("span");
@@ -292,15 +325,17 @@ class FrameNav extends HTMLElement {
 
     const controls = h("div", { className: "controls" }, [
       prevBtn,
-      this.#numberEl,
-      slash,
-      this.#totalEl,
+      h("span", { className: "frame-count" }, [
+        this.#numberEl,
+        slash,
+        this.#totalEl,
+      ]),
       nextBtn,
       addBtn,
       removeBtn,
     ]);
 
-    this.shadowRoot!.replaceChildren(style, filmstripOuter, controls);
+    this.shadowRoot!.replaceChildren(style, this.#filmstripEl, controls);
   }
 }
 

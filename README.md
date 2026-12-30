@@ -62,6 +62,7 @@ In localStorage, as written by `src/spriteCodec.js`:
 - One symbol per pixel: `.` (transparent), `1-9`, `A-Z`, `a-z`, then U+0100 onward for migrated sprites with more than 61 colors.
 - `palette` and `rows` can be passed unchanged to verminslayer's `defineSprite(palette, rows)` for 16x16 sprites with up to 35 colors.
 - Keys are `currentSprite.v2` and `spriteHistory.v2`. The v1 keys (`currentSprite`, `spriteHistory`) are read once for migration and must never be written or deleted; they are the backup.
+- With nothing saved, `DataStore.isFirstRun` is true and nothing is written until the user picks a starting sprite in `<welcome-dialog>`.
 - Unreadable data makes `DataStore.init()` reject, and the store then refuses to save. A banner says so until the page is reloaded.
 - `DataStore.setPixel()` does not save by itself; `commitEdit()` saves once when the stroke ends. Every other change saves immediately.
 
@@ -93,10 +94,12 @@ Snapshots share unchanged frames and palettes with the sprite, so those are neve
 ├── components/            # Web Components (Custom Elements)
 │   ├── PalettePicker.ts   # Palette swatches and slot color editing
 │   ├── SpriteEditor.ts    # Drawing canvas and tools
+│   ├── WelcomeDialog.ts   # First-run introduction and starting choice
 │   └── ...
 ├── src/                   # Core utilities
 │   ├── DataStore.ts       # Singleton data store (localStorage)
 │   ├── ServiceWorkerManager.ts # Service worker lifecycle
+│   ├── defaultSprites.ts  # Sample animation offered on first run
 │   ├── domUtils.ts        # DOM helper functions (h() function)
 │   ├── frameCanvas.ts     # Draws a frame as one scaled bitmap
 │   ├── frameTiming.ts     # Per-frame delays

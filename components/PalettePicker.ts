@@ -13,12 +13,19 @@
  *   picker.addEventListener('palette-select', (e) => { index = e.detail.index; });
  */
 
-import { h } from "/src/domUtils.js";
+import { h, pluralize } from "/src/domUtils.js";
 import { assertColorSlot, colorHex } from "/src/palette.js";
 import { hexToRgb } from "/src/utils.js";
 
 /** Palettes above this size scroll. */
 const MAX_VISIBLE_SWATCHES = 36;
+const SWATCH_COLUMNS = 3;
+const SWATCH_MOVEMENT = new Map([
+  ["ArrowLeft", -1],
+  ["ArrowRight", 1],
+  ["ArrowUp", -SWATCH_COLUMNS],
+  ["ArrowDown", SWATCH_COLUMNS],
+]);
 
 import type { ComponentEventListener } from "/src/domUtils.js";
 import type { Palette } from "/src/spriteTypes.js";
@@ -35,11 +42,26 @@ const CSS = `
   gap: 4px;
 }
 
+#palette-count {
+  width: 60px;
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+#palette-count:empty {
+  display: none;
+}
+
 .grid {
   display: grid;
-  grid-template-columns: repeat(3, 20px);
+  grid-template-columns: repeat(${SWATCH_COLUMNS}, 20px);
   grid-auto-rows: 20px;
   width: max-content;
+
+  /* "transparent" placeholder for non-swatch background */
+  background-image: conic-gradient( #cccccc 90deg, #ffffff 90deg 180deg, #cccccc 180deg 270deg, #ffffff 270deg );
+  background-size: 6px 6px;
+  background-position: bottom right;
 }
 
 .grid.scrolls {
@@ -85,6 +107,7 @@ class PalettePicker extends HTMLElement {
   declare addEventListener: ComponentEventListener<PaletteEvents>;
   #palette: Palette = [null];
   #selectedIndex = 1;
+  #count = h("span", { id: "palette-count" });
   #grid = h("div", { className: "grid" });
   #input = h("input", { type: "color", title: "Edit selected color" });
 
@@ -93,10 +116,12 @@ class PalettePicker extends HTMLElement {
     this.attachShadow({ mode: "open" }).append(
       h("style", { textContent: CSS }),
       this.#grid,
+      this.#count,
       this.#input,
     );
     this.#grid.setAttribute("role", "group");
     this.#grid.setAttribute("aria-label", "Palette");
+    this.#grid.setAttribute("aria-describedby", this.#count.id);
     this.#input.setAttribute("aria-label", "Edit selected color");
     this.#input.disabled = true;
 
@@ -105,8 +130,17 @@ class PalettePicker extends HTMLElement {
         event.target instanceof Element &&
         event.target.closest<HTMLButtonElement>("button.swatch");
       if (!swatch) return;
-      this.selectedIndex = Number(swatch.dataset.index);
-      this.#emit("palette-select", { index: this.#selectedIndex });
+      this.#selectSwatch(Number(swatch.dataset.index));
+    });
+    this.#grid.addEventListener("keydown", (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+        return;
+      const movement = SWATCH_MOVEMENT.get(event.key);
+      if (movement === undefined) return;
+      event.preventDefault();
+
+      const index = this.#selectedIndex + movement;
+      if (index > 0 && index < this.#palette.length) this.#selectSwatch(index);
     });
     // "change" fires once the color is chosen; "input" fires on every drag.
     this.#input.addEventListener("change", () => {
@@ -147,13 +181,23 @@ class PalettePicker extends HTMLElement {
       ?.scrollIntoView({ block: "nearest" });
   }
 
+  #selectSwatch(index: number) {
+    this.selectedIndex = index;
+    this.#emit("palette-select", { index });
+  }
+
   #emit<K extends keyof PaletteEvents>(name: K, detail: PaletteEvents[K]) {
     this.dispatchEvent(new CustomEvent(name, { bubbles: true, detail }));
   }
 
   /** Runs for every pixel drawn, so swatches are reused; this also keeps focus. */
   #render() {
+    const focused = this.shadowRoot!.activeElement;
+    const hadSwatchFocus = this.#grid.contains(focused);
     const count = this.#palette.length - 1;
+    const label = pluralize(count, "color").trim();
+    if (this.#count.textContent !== label) this.#count.textContent = label;
+
     if (this.#grid.childElementCount !== count) {
       this.#grid.replaceChildren(
         ...Array.from({ length: count }, (_, i) => {
@@ -165,7 +209,8 @@ class PalettePicker extends HTMLElement {
       this.#grid.classList.toggle("scrolls", count > MAX_VISIBLE_SWATCHES);
     }
 
-    for (const swatch of this.#grid.querySelectorAll("button")) {
+    const swatches = this.#grid.querySelectorAll("button");
+    for (const swatch of swatches) {
       const index = Number(swatch.dataset.index);
       const hex = colorHex(this.#palette, index);
       if (swatch.dataset.color !== hex) {
@@ -174,7 +219,9 @@ class PalettePicker extends HTMLElement {
         swatch.title = hex;
         swatch.setAttribute("aria-label", `Color ${index}: ${hex}`);
       }
-      const pressed = String(index === this.#selectedIndex);
+      const selected = index === this.#selectedIndex;
+      swatch.tabIndex = selected ? 0 : -1;
+      const pressed = String(selected);
       if (swatch.getAttribute("aria-pressed") !== pressed) {
         swatch.setAttribute("aria-pressed", pressed);
       }
@@ -183,6 +230,8 @@ class PalettePicker extends HTMLElement {
     this.#input.disabled = count === 0;
     if (count > 0) {
       this.#input.value = colorHex(this.#palette, this.#selectedIndex);
+      const selected = swatches[this.#selectedIndex - 1];
+      if (hadSwatchFocus && selected !== focused) selected.focus();
     }
   }
 }

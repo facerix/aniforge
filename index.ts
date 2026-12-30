@@ -9,12 +9,19 @@ import "/components/ExportModal.js";
 import "/components/GrowlToast.js";
 import "/components/FrameNav.js";
 import "/components/PalettePicker.js";
+import "/components/WelcomeDialog.js";
 import { SpriteEditorTools as TOOLS } from "/components/SpriteEditor.js";
 import DataStore from "/src/DataStore.js";
+import { ANVIL_SMASH_ANIM } from "/src/defaultSprites.js";
+import { frameStepForKey } from "/src/frameShortcuts.js";
 import { DEFAULT_FRAME_DELAY_MS } from "/src/frameTiming.js";
 import { remapPixels, TRANSPARENT } from "/src/palette.js";
 import { importRasterFromFile } from "/src/rasterImport.js";
-import { deserializeFrame, serializeFrame } from "/src/spriteCodec.js";
+import {
+  deserializeFrame,
+  deserializeSprite,
+  serializeFrame,
+} from "/src/spriteCodec.js";
 
 const whenLoaded = Promise.all([
   customElements.whenDefined("update-notification"),
@@ -25,6 +32,7 @@ const whenLoaded = Promise.all([
   customElements.whenDefined("palette-picker"),
   customElements.whenDefined("confirmation-modal"),
   customElements.whenDefined("export-modal"),
+  customElements.whenDefined("welcome-dialog"),
 ]);
 
 whenLoaded.then(async () => {
@@ -115,6 +123,7 @@ whenLoaded.then(async () => {
   });
 
   const exportModal = requireElement(document, "export-modal");
+  const welcomeDialog = requireElement(document, "welcome-dialog");
   const saveButton = requireElement(document, "button", "#btn-save");
   saveButton.addEventListener("click", () => {
     if (!DataStore.currentSpriteIsEmpty) {
@@ -175,9 +184,14 @@ whenLoaded.then(async () => {
         return false;
     }
   }
+  function isModalOpen() {
+    return (
+      confirmationModal.isOpen || exportModal.isOpen || welcomeDialog.isOpen
+    );
+  }
   document.addEventListener("keydown", (event) => {
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-    if (confirmationModal.isOpen || exportModal.isOpen) return;
+    if (isModalOpen()) return;
     const key = event.key.toLowerCase();
     const isUndo = key === "z" && !event.shiftKey;
     const isRedo =
@@ -279,6 +293,12 @@ whenLoaded.then(async () => {
     syncFrameNav();
     syncFrameDelayFromStore();
   });
+  document.addEventListener("keydown", (event) => {
+    const step = frameStepForKey(event);
+    if (!step || !currentSprite || isModalOpen()) return;
+    event.preventDefault();
+    frameNav.stepFrame(step);
+  });
   frameNav.addEventListener("frame-previous", () => {
     currentFrame = Math.max(currentFrame - 1, 0);
     spriteEditor.frameIndex = currentFrame;
@@ -312,8 +332,10 @@ whenLoaded.then(async () => {
       growlToast?.show("You must have at least one frame");
       return;
     }
-    DataStore.deleteFrame(currentFrame);
-    currentFrame = Math.max(currentFrame - 1, 0);
+    const deletedFrameIndex = currentFrame;
+    DataStore.deleteFrame(deletedFrameIndex);
+    // The store's change listener may already have clamped currentFrame.
+    currentFrame = Math.max(deletedFrameIndex - 1, 0);
     spriteEditor.frameIndex = currentFrame;
     spritePreview.frameIndex = currentFrame;
     syncFrameNav();
@@ -485,4 +507,17 @@ whenLoaded.then(async () => {
     throw error;
   }
   // end data store init
+
+  if (DataStore.isFirstRun) {
+    const sample = {
+      ...deserializeSprite(ANVIL_SMASH_ANIM),
+      id: ANVIL_SMASH_ANIM.id,
+    };
+    // Either choice saves a sprite, so the dialog does not come back.
+    if ((await welcomeDialog.choose(sample)) === "sample") {
+      DataStore.importNewSprite(sample);
+    } else {
+      DataStore.newSprite();
+    }
+  }
 });
