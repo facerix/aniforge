@@ -6,6 +6,7 @@ import "/components/HistoryList.js";
 import "/components/SpriteAnimationPreview.js";
 import "/components/ConfirmationModal.js";
 import "/components/ExportModal.js";
+import "/components/HelpModal.js";
 import "/components/GrowlToast.js";
 import "/components/FrameNav.js";
 import "/components/PalettePicker.js";
@@ -32,6 +33,7 @@ const whenLoaded = Promise.all([
   customElements.whenDefined("palette-picker"),
   customElements.whenDefined("confirmation-modal"),
   customElements.whenDefined("export-modal"),
+  customElements.whenDefined("help-modal"),
   customElements.whenDefined("welcome-dialog"),
 ]);
 
@@ -123,6 +125,9 @@ whenLoaded.then(async () => {
   });
 
   const exportModal = requireElement(document, "export-modal");
+  const helpModal = requireElement(document, "help-modal");
+  const helpButton = requireElement(document, "button", "#btn-help");
+  helpButton.addEventListener("click", () => helpModal.showModal());
   const welcomeDialog = requireElement(document, "welcome-dialog");
   const saveButton = requireElement(document, "button", "#btn-save");
   saveButton.addEventListener("click", () => {
@@ -184,7 +189,10 @@ whenLoaded.then(async () => {
   }
   function isModalOpen() {
     return (
-      confirmationModal.isOpen || exportModal.isOpen || welcomeDialog.isOpen
+      confirmationModal.isOpen ||
+      exportModal.isOpen ||
+      helpModal.isOpen ||
+      welcomeDialog.isOpen
     );
   }
   document.addEventListener("keydown", (event) => {
