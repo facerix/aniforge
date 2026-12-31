@@ -44,6 +44,7 @@ const CacheConfig = {
       "/components/ConfirmationModal.js",
       "/components/FrameNav.js",
       "/components/GrowlToast.js",
+      "/components/HelpModal.js",
       "/components/HistoryList.js",
       "/components/PalettePicker.js",
       "/components/SpriteAnimationPreview.js",

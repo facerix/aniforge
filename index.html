@@ -133,6 +133,18 @@
     <header id="main-head">
       <img src="/logo.png" alt="App logo" />
       <h1>AniForge</h1>
+      <span class="actions">
+        <button
+          type="button"
+          id="btn-help"
+          class="btn"
+          aria-label="Help"
+          aria-haspopup="dialog"
+          title="Help"
+        >
+          ?
+        </button>
+      </span>
     </header>
     <p id="load-error" role="alert" hidden>
       Could not load your saved sprites. They have not been changed, and new
@@ -253,6 +265,7 @@
     <update-notification></update-notification>
     <confirmation-modal></confirmation-modal>
     <export-modal></export-modal>
+    <help-modal></help-modal>
     <welcome-dialog></welcome-dialog>
     <growl-toast></growl-toast>
   </body>
