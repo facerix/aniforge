@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { crc32, deflateSync } from "node:zlib";
 import { DEFAULT_FRAME_DELAY_MS } from "../dist/src/frameTiming.js";
 import { importRasterFromFile } from "../dist/src/rasterImport.js";
+import { importSpriteFromFile } from "../dist/src/spriteImport.js";
 
 const uint32 = (n) => {
   const bytes = Buffer.alloc(4);
@@ -70,9 +71,10 @@ test("PNG import builds one indexed frame and distinguishes opaque black from tr
       255,
     ),
   );
-  const { sprite, userMessage } = await importRasterFromFile(
+  const { sprite, format, userMessage } = await importSpriteFromFile(
     new File([image], "image"),
   );
+  assert.equal(format, "PNG");
   assert.equal(userMessage, undefined);
   assert.equal(sprite.width, 5);
   assert.equal(sprite.height, 1);

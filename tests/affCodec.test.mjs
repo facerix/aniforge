@@ -1,10 +1,27 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   deserializeAff,
   importAffFromFile,
   serializeAff,
 } from "../dist/src/affCodec.js";
+import { importSpriteFromFile } from "../dist/src/spriteImport.js";
+
+test("the sprite picker allows both AFF files and older JSON-suffixed downloads", () => {
+  const html = readFileSync(
+    new URL("../dist/index.html", import.meta.url),
+    "utf8",
+  );
+  const input = html.match(/<input\b[^>]*\bid="sprite-file"[^>]*>/)?.[0];
+  assert.ok(input, "Expected the sprite file input in the app shell");
+  assert.match(input, /\btype="file"/);
+  const accept = input.match(/\saccept="([^"]*)"/)?.[1];
+  if (!accept) return;
+  const types = accept.split(",").map((type) => type.trim().toLowerCase());
+  assert.ok(types.includes(".aff"));
+  assert.ok(types.includes(".json") || types.includes("application/json"));
+});
 
 const compactFile = {
   format: "aff",
@@ -21,6 +38,48 @@ const compactFile = {
 function decode(data) {
   return deserializeAff(JSON.stringify(data));
 }
+
+test("sprite import recognizes AFF content despite a changed filename or MIME type", async () => {
+  const bytes = JSON.stringify(compactFile);
+  for (const [name, type] of [
+    ["sprite.aff.json", "application/json"],
+    ["sprite.json", "application/json"],
+    ["sprite", ""],
+    ["sprite.AFF", "application/x-aniforge"],
+  ]) {
+    const result = await importSpriteFromFile(
+      new File([bytes], name, { type }),
+    );
+    assert.equal(result.format, "AFF");
+    assert.deepEqual(result.sprite, decode(compactFile));
+  }
+});
+
+test("sprite import reports AFF errors for malformed or unsupported AFF files", async () => {
+  await assert.rejects(
+    importSpriteFromFile(new File(["{"], "broken.aff.json")),
+    /Invalid JSON in AFF file/,
+  );
+  await assert.rejects(
+    importSpriteFromFile(
+      new File([JSON.stringify({ ...compactFile, version: 2 })], "sprite.json"),
+    ),
+    /Unsupported AFF version/,
+  );
+});
+
+test("sprite import rejects unrelated files with a message listing supported formats", async () => {
+  for (const bytes of [
+    '{"format":"other"}',
+    "Not a sprite",
+    Uint8Array.of(0xff),
+  ]) {
+    await assert.rejects(
+      importSpriteFromFile(new File([bytes], "unknown")),
+      /Choose an AFF, PNG, APNG, or GIF file/,
+    );
+  }
+});
 
 test("AFF round-trips compact rows with exact timing and palette slots", () => {
   const sprite = {

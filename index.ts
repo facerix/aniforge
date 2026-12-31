@@ -11,18 +11,17 @@ import "/components/FrameNav.js";
 import "/components/PalettePicker.js";
 import "/components/WelcomeDialog.js";
 import { SpriteEditorTools as TOOLS } from "/components/SpriteEditor.js";
-import { importAffFromFile } from "/src/affCodec.js";
 import DataStore from "/src/DataStore.js";
 import { ANVIL_SMASH_ANIM } from "/src/defaultSprites.js";
 import { frameStepForKey } from "/src/frameShortcuts.js";
 import { DEFAULT_FRAME_DELAY_MS } from "/src/frameTiming.js";
 import { remapPixels, TRANSPARENT } from "/src/palette.js";
-import { importRasterFromFile } from "/src/rasterImport.js";
 import {
   deserializeFrame,
   deserializeSprite,
   serializeFrame,
 } from "/src/spriteCodec.js";
+import { importSpriteFromFile } from "/src/spriteImport.js";
 
 const whenLoaded = Promise.all([
   customElements.whenDefined("update-notification"),
@@ -98,13 +97,7 @@ whenLoaded.then(async () => {
 
     importButton.disabled = true;
     try {
-      const { sprite, format, userMessage } = /\.aff$/i.test(file.name)
-        ? {
-            sprite: await importAffFromFile(file),
-            format: "AFF",
-            userMessage: undefined,
-          }
-        : await importRasterFromFile(file);
+      const { sprite, format, userMessage } = await importSpriteFromFile(file);
       if (
         !DataStore.currentSpriteIsEmpty &&
         !(await confirmationModal.confirm(

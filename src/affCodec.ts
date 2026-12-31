@@ -125,13 +125,19 @@ export function serializeAff(sprite: SpriteSnapshot) {
   ].join("\n");
 }
 
-export function deserializeAff(text: string): Omit<Sprite, "id"> {
-  let data: unknown;
+function parseAffJson(text: string): unknown {
   try {
-    data = JSON.parse(text);
+    return JSON.parse(text);
   } catch (error) {
     throw new SyntaxError("Invalid JSON in AFF file.", { cause: error });
   }
+}
+
+export function deserializeAff(text: string): Omit<Sprite, "id"> {
+  return decodeAff(parseAffJson(text));
+}
+
+function decodeAff(data: unknown): Omit<Sprite, "id"> {
   assertObject(data, "AFF sprite");
   if (data.format !== FORMAT) {
     throw new TypeError('Expected AFF format marker "aff".');
@@ -169,13 +175,35 @@ export function deserializeAff(text: string): Omit<Sprite, "id"> {
   };
 }
 
-export async function importAffFromFile(file: File) {
-  const bytes = await file.arrayBuffer();
-  let text: string;
+function readAffText(bytes: ArrayBuffer) {
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch (error) {
     throw new TypeError("AFF files must use UTF-8 text.", { cause: error });
   }
-  return deserializeAff(text);
+}
+
+export async function importAffFromFile(file: File) {
+  return deserializeAff(readAffText(await file.arrayBuffer()));
+}
+
+/** Probe for an AFF marker while preserving errors for recognized AFF files. */
+export function tryImportAff(bytes: ArrayBuffer, expectAff: boolean) {
+  let data: unknown;
+  try {
+    data = parseAffJson(readAffText(bytes));
+  } catch (error) {
+    if (expectAff) throw error;
+    return undefined;
+  }
+  if (
+    expectAff ||
+    (data &&
+      typeof data === "object" &&
+      "format" in data &&
+      data.format === FORMAT)
+  ) {
+    return decodeAff(data);
+  }
+  return undefined;
 }

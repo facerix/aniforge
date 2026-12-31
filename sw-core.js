@@ -37,6 +37,7 @@ const CacheConfig = {
       "/src/rasterImport.js",
       "/src/ServiceWorkerManager.js",
       "/src/spriteCodec.js",
+      "/src/spriteImport.js",
       "/src/UndoStack.js",
       "/src/utils.js",
       "/src/uuid.js",
