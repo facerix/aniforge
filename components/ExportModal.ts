@@ -41,7 +41,7 @@ const FORMATS = [
     ext: ".png",
     mime: "image/png",
   },
-  { id: "aff", label: "AFF", ext: ".aff", mime: "application/json" },
+  { id: "aff", label: "AFF", ext: ".aff", mime: "application/x-aniforge" },
 ];
 
 /** GIF color table limit, including the transparent entry. */

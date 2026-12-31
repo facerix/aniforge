@@ -352,12 +352,18 @@ function compositeFrames(raster: Raster, width: number, height: number) {
 
 /** Decode and fit a PNG, APNG or GIF to the editor, with one palette for all frames. */
 export async function importRasterFromFile(file: File) {
-  const buffer = await file.arrayBuffer();
+  const raster = await tryImportRaster(await file.arrayBuffer());
+  if (!raster) throw new Error("Choose a PNG or GIF image to import.");
+  return raster;
+}
+
+/** Return undefined only when the file has no supported raster signature. */
+export async function tryImportRaster(buffer: ArrayBuffer) {
   const bytes = new Uint8Array(buffer);
   const isPng = PNG_SIGNATURE.every((byte, index) => bytes[index] === byte);
   const signature = new TextDecoder().decode(bytes.subarray(0, 6));
   const isGif = signature === "GIF87a" || signature === "GIF89a";
-  if (!isPng && !isGif) throw new Error("Choose a PNG or GIF image to import.");
+  if (!isPng && !isGif) return undefined;
   const raster = isPng ? await decodePng(buffer) : await decodeGif(buffer);
   const { format, width: sourceWidth, height: sourceHeight } = raster;
   const ratio = Math.min(

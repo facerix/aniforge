@@ -56,5 +56,5 @@ Readers accept either encoding per frame. AniForge uses `rows` for every frame w
 ## Reading and writing
 
 - Readers ignore extra object members and reject unsupported versions, malformed required fields, and pixel indices outside the palette.
-- AniForge downloads AFF as `application/json` with the `.aff` extension. The editor assigns a new local sprite ID on every import.
+- AniForge downloads AFF as `application/x-aniforge` with the `.aff` extension. The importer recognizes the AFF format marker in the JSON, including in downloads named `.aff.json`. The editor assigns a new local sprite ID on every import.
 - AniForge imports the file without resizing pixels, merging palette slots, or changing frame timing. The current sprite stays open if the file cannot be decoded or persisted. AniForge’s browser storage quota and local sprite codec limit what it can persist. In particular, its local codec can store pixel indices through 55,101.
